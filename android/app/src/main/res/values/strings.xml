@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Gold Wash</string>
+    <string name="title_activity_main">Gold Wash</string>
+    <string name="package_name">com.goldwash.app</string>
+    <string name="custom_url_scheme">com.goldwash.app</string>
+</resources>
