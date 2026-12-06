@@ -247,7 +247,9 @@ export function App() {
     <div className="gw-app" dir="rtl">
       <header className="gw-header">
         <div>
-          <h1 className="gw-brand">Gold Wash</h1>
+          <h1 className="gw-brand">
+            <img src="/gold-wash-icon.svg" alt="Gold Wash" width={36} height={36} style={{ verticalAlign: 'middle' }} /> Gold Wash
+          </h1>
           <p className="gw-subtitle">غسيل سيارات متنقل في مكان ركنتها</p>
         </div>
 
