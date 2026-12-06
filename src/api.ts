@@ -11,18 +11,39 @@ import type {
   WorkerTaskItem,
 } from './types';
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+// فشل الشبكة (لا يوجد رد من السيرفر أصلاً) يظهر برسالة عربية تسمّي المشكلة.
+async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new Error(
+      'تعذّر الاتصال بالخادم. تأكد من اتصال الإنترنت وأن رابط الخادم (API) صحيح ومحدَّث.'
+    );
+  }
+}
+
 async function parseJsonResponse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const message =
       data && typeof data.error === 'string' ? data.error : 'حدث خطأ أثناء الاتصال بالخادم.';
-    throw new Error(message);
+    throw new ApiError(res.status, message);
   }
   return data as T;
 }
 
 export async function loginByPhone(phoneNumber: string): Promise<User> {
-  const res = await fetch(`${API_BASE_URL}/auth/login`, {
+  const res = await safeFetch(`${API_BASE_URL}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone_number: phoneNumber }),
@@ -31,12 +52,27 @@ export async function loginByPhone(phoneNumber: string): Promise<User> {
   return data.user;
 }
 
+// تسجيل مستخدم جديد — الدور لا يُرسل من الواجهة أبداً؛ السيرفر ينشئه عميلاً
+// افتراضياً (وأي رقم مسجَّل كعامل/أدمن يحتفظ بدوره في قاعدة البيانات).
 export async function registerUser(payload: {
   full_name: string;
   phone_number: string;
-  role: 'customer' | 'worker';
 }): Promise<User> {
-  const res = await fetch(`${API_BASE_URL}/users`, {
+  const res = await safeFetch(`${API_BASE_URL}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonResponse<{ user: User }>(res);
+  return data.user;
+}
+
+// تسجيل عامل غسيل من لوحة الأدمن — ينفذه الأدمن فقط من شاشته.
+export async function registerWorker(payload: {
+  full_name: string;
+  phone_number: string;
+}): Promise<User> {
+  const res = await safeFetch(`${API_BASE_URL}/admin/workers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

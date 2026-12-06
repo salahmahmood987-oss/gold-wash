@@ -5,4 +5,4 @@ const envApiBase =
 
 export const API_BASE_URL = envApiBase
   ? envApiBase.replace(/\/+$/, '')
-  : 'http://10.0.2.2:3000/api';
+  : 'https://gold-wash-api.salahmahmood987.workers.dev/api';

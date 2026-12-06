@@ -3,6 +3,7 @@ import {
   getAdminComplaints,
   getAdminTasks,
   getAdminUsers,
+  registerWorker,
   respondToComplaint,
 } from '../api';
 import type {
@@ -24,6 +25,10 @@ export const AdminScreen: React.FC = () => {
   const [replyTextById, setReplyTextById] = useState<Record<number, string>>({});
   const [statusById, setStatusById] = useState<Record<number, ComplaintStatus>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
+
+  const [workerName, setWorkerName] = useState('');
+  const [workerPhone, setWorkerPhone] = useState('');
+  const [registeringWorker, setRegisteringWorker] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -82,10 +87,79 @@ export const AdminScreen: React.FC = () => {
     }
   };
 
+  const handleRegisterWorker = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+
+    const name = workerName.trim();
+    const phone = workerPhone.trim();
+    if (!name || !phone) {
+      setError('اكتب اسم عامل الغسيل ورقم موبايله قبل التسجيل.');
+      return;
+    }
+
+    setRegisteringWorker(true);
+    try {
+      const created = await registerWorker({ full_name: name, phone_number: phone });
+      setWorkerName('');
+      setWorkerPhone('');
+      setFeedback(`تم تسجيل عامل الغسيل ${created.full_name} (${created.phone_number}) بنجاح.`);
+      await loadAll();
+      setTab('users');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'تعذّر تسجيل عامل الغسيل. حاول مرة أخرى.'
+      );
+    } finally {
+      setRegisteringWorker(false);
+    }
+  };
+
   return (
     <div className="gw-stack">
       {feedback && <div className="gw-alert gw-alert-success">{feedback}</div>}
       {error && <div className="gw-alert gw-alert-error">{error}</div>}
+
+      <div className="gw-card">
+        <h2 className="gw-section-title">تسجيل عامل غسيل</h2>
+        <p className="gw-muted">
+          سجّل رقم موبايل العامل هنا، وبعدها يدخل من نفس شاشة الدخول برقمه فيظهر له
+          تبويبات العامل مباشرة — من غير أي اختيار دور.
+        </p>
+        <form onSubmit={handleRegisterWorker} className="gw-form">
+          <div className="gw-grid-2">
+            <label className="gw-field">
+              <span>اسم عامل الغسيل</span>
+              <input
+                type="text"
+                value={workerName}
+                onChange={(e) => setWorkerName(e.target.value)}
+                placeholder="مثال: محمد أحمد"
+                required
+              />
+            </label>
+
+            <label className="gw-field">
+              <span>رقم موبايل العامل</span>
+              <input
+                type="tel"
+                dir="ltr"
+                value={workerPhone}
+                onChange={(e) => setWorkerPhone(e.target.value)}
+                placeholder="01012345678"
+                required
+              />
+            </label>
+          </div>
+
+          <button type="submit" className="gw-btn gw-btn-gold" disabled={registeringWorker}>
+            {registeringWorker ? 'جاري التسجيل...' : 'تسجيل عامل الغسيل'}
+          </button>
+        </form>
+      </div>
 
       <div className="gw-card">
         <div className="gw-row-between">
