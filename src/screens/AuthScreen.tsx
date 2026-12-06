@@ -1,156 +1,120 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
-import { ApiError, login, registerUser } from '../api'
-import type { Role, User } from '../types'
-import { Card, ErrorBox, Field } from '../ui'
+import React, { useState } from 'react';
+import { loginByPhone, registerUser } from '../api';
+import type { User } from '../types';
 
-const ROLE_TABS: { value: Role; label: string; icon: string }[] = [
-  { value: 'customer', label: 'عميل', icon: '🚗' },
-  { value: 'worker', label: 'غسّال', icon: '🧽' },
-  { value: 'admin', label: 'أدمن', icon: '🛡️' },
-]
-
-interface Props {
-  onLogin: (user: User, role: Role) => void
+interface AuthScreenProps {
+  onAuthenticated: (user: User) => void;
 }
 
-export default function AuthScreen({ onLogin }: Props) {
-  const [role, setRole] = useState<Role>('customer')
-  const [phone, setPhone] = useState('')
-  const [name, setName] = useState('')
-  const [showRegister, setShowRegister] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [fullName, setFullName] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [role, setRole] = useState<'customer' | 'worker'>('customer');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  async function handleLogin(e: FormEvent) {
-    e.preventDefault()
-    const phone_number = phone.trim()
-    if (!phone_number) {
-      setError('اكتب رقم التليفون الأول.')
-      return
-    }
-    setBusy(true)
-    setError('')
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
     try {
-      const user = await login(phone_number)
-      onLogin(user, role)
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        // الرقم مش مسجّل — اعرض إنشاء حساب جديد بالاسم
-        setShowRegister(true)
-        setError('الرقم ده مش مسجّل عندنا — كمّل الاسم عشان نعملك حساب جديد.')
+      if (mode === 'login') {
+        const user = await loginByPhone(phoneNumber);
+        onAuthenticated(user);
       } else {
-        setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+        const user = await registerUser({
+          full_name: fullName,
+          phone_number: phoneNumber,
+          role,
+        });
+        onAuthenticated(user);
       }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleRegister(e: FormEvent) {
-    e.preventDefault()
-    const full_name = name.trim()
-    const phone_number = phone.trim()
-    if (!full_name) {
-      setError('اكتب اسمك الكامل عشان نعملك الحساب.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      const user = await registerUser(full_name, phone_number)
-      // التسجيل الجديد دايماً عميل (الباك إند بيفرض role = customer)
-      onLogin(user, 'customer')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع.');
     } finally {
-      setBusy(false)
+      setLoading(false);
     }
-  }
+  };
 
   return (
-    <div className="auth-wrap">
-      <div className="logo-mark" aria-hidden="true">
-        G
+    <div className="gw-card">
+      <div className="gw-auth-tabs">
+        <button
+          type="button"
+          className={`gw-tab ${mode === 'login' ? 'active' : ''}`}
+          onClick={() => {
+            setMode('login');
+            setError(null);
+          }}
+        >
+          تسجيل الدخول
+        </button>
+        <button
+          type="button"
+          className={`gw-tab ${mode === 'register' ? 'active' : ''}`}
+          onClick={() => {
+            setMode('register');
+            setError(null);
+          }}
+        >
+          حساب جديد
+        </button>
       </div>
-      <h1 className="app-title">Gold Wash</h1>
-      <p className="muted">غسيل عربيات — نظافة تليق بعربيتك ✨</p>
 
-      <Card>
-        <div className="role-tabs" role="tablist" aria-label="اختر دورك">
-          {ROLE_TABS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              role="tab"
-              aria-selected={role === t.value}
-              className={`role-tab ${role === t.value ? 'active' : ''}`}
-              onClick={() => {
-                setRole(t.value)
-                setShowRegister(false)
-                setError('')
-              }}
-            >
-              <span>{t.icon}</span>
-              {t.label}
-            </button>
-          ))}
-        </div>
+      <h2 className="gw-section-title">
+        {mode === 'login' ? 'دخول سريع برقم الموبايل' : 'إنشاء حساب في جولد واش'}
+      </h2>
 
-        <form onSubmit={showRegister ? handleRegister : handleLogin}>
-          <Field label="رقم التليفون">
+      {error && <div className="gw-alert gw-alert-error">{error}</div>}
+
+      <form onSubmit={handleSubmit} className="gw-form">
+        {mode === 'register' && (
+          <label className="gw-field">
+            <span>الاسم بالكامل</span>
             <input
-              type="tel"
-              dir="ltr"
-              inputMode="tel"
-              placeholder="01xxxxxxxxx"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              autoComplete="tel"
+              type="text"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="مثال: أحمد محمود"
+              required
             />
-          </Field>
+          </label>
+        )}
 
-          {showRegister ? (
-            <Field label="الاسم الكامل">
-              <input
-                type="text"
-                placeholder="مثال: أحمد محمد علي"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoComplete="name"
-              />
-            </Field>
-          ) : null}
+        <label className="gw-field">
+          <span>رقم الموبايل</span>
+          <input
+            type="tel"
+            dir="ltr"
+            value={phoneNumber}
+            onChange={(e) => setPhoneNumber(e.target.value)}
+            placeholder="01012345678"
+            required
+          />
+        </label>
 
-          {error ? <ErrorBox message={error} /> : null}
+        {mode === 'register' && (
+          <label className="gw-field">
+            <span>نوع الحساب</span>
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value === 'worker' ? 'worker' : 'customer')}
+            >
+              <option value="customer">عميل (إدارة سياراتي والغسيل)</option>
+              <option value="worker">فني غسيل (تنفيذ مهام الشفت)</option>
+            </select>
+          </label>
+        )}
 
-          <button className="btn big gold" type="submit" disabled={busy}>
-            {busy ? 'جارٍ التحميل…' : showRegister ? 'إنشاء الحساب والدخول' : 'دخول'}
-          </button>
-        </form>
-
-        {showRegister ? (
-          <button
-            className="btn link"
-            type="button"
-            onClick={() => {
-              setShowRegister(false)
-              setError('')
-            }}
-          >
-            عندي حساب — رجوع للدخول
-          </button>
-        ) : null}
-
-        {role !== 'customer' ? (
-          <p className="muted small">
-            حسابات الغسّالين والأدمن بيعملها الأدمن من لوحة التحكم — لو رقمك مش مسجّل كلّم
-            الإدارة.
-          </p>
-        ) : null}
-      </Card>
-
-      <p className="muted small">الدخول برقم التليفون فقط — مفيش كلمة سر ولا كود OTP في النسخة دي.</p>
+        <button type="submit" className="gw-btn gw-btn-gold" disabled={loading}>
+          {loading
+            ? 'جاري التنفيذ...'
+            : mode === 'login'
+              ? 'دخول'
+              : 'إنشاء الحساب'}
+        </button>
+      </form>
     </div>
-  )
-}
+  );
+};

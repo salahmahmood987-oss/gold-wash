@@ -1,16 +1,12 @@
-import type { CapacitorConfig } from '@capacitor/cli'
+import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.goldwash.app',
   appName: 'Gold Wash',
   webDir: 'dist',
-  backgroundColor: '#111111',
-  android: {
-    allowMixedContent: true,
-  },
   server: {
-    cleartext: true,
+    androidScheme: 'https',
   },
-}
+};
 
-export default config
+export default config;

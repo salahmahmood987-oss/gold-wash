@@ -1,416 +1,539 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { createComplaint, createVehicle, getUserVehicles, updateVehicleLocation } from '../api'
-import type { User, Vehicle, WashType } from '../types'
-import { COMPLAINT_TYPES, WASH_TYPE_AR, WEEK_DAYS } from '../types'
-import { Card, EmptyState, ErrorBox, Field, Spinner } from '../ui'
+import React, { useCallback, useEffect, useState } from 'react';
+import { Geolocation } from '@capacitor/geolocation';
+import {
+  createComplaint,
+  createVehicle,
+  getUserVehicles,
+  updateVehicleLocation,
+} from '../api';
+import type { User, Vehicle, WashType } from '../types';
 
-interface Props {
-  user: User
+interface CustomerScreenProps {
+  user: User;
 }
 
-function gpsPosition(): Promise<{ lat: number; lng: number }> {
-  return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) {
-      reject(new Error('المتصفح أو الجهاز مش بيدعم تحديد الموقع.'))
-      return
+const WEEKDAYS: { key: string; label: string; disabled?: boolean }[] = [
+  { key: 'Saturday', label: 'السبت' },
+  { key: 'Sunday', label: 'الأحد' },
+  { key: 'Monday', label: 'الإثنين' },
+  { key: 'Tuesday', label: 'الثلاثاء' },
+  { key: 'Wednesday', label: 'الأربعاء' },
+  { key: 'Thursday', label: 'الخميس' },
+  { key: 'Friday', label: 'الجمعة (إجازة)', disabled: true },
+];
+
+const ARABIC_TO_ENGLISH_DAY: Record<string, string> = {
+  Saturday: 'السبت',
+  Sunday: 'الأحد',
+  Monday: 'الإثنين',
+  Tuesday: 'الثلاثاء',
+  Wednesday: 'الأربعاء',
+  Thursday: 'الخميس',
+  Friday: 'الجمعة',
+};
+
+function getNextWashLabel(preferredDays: string[]): string {
+  const allowed = preferredDays.filter((d) => d !== 'Friday');
+  if (allowed.length === 0) return 'غير محدد';
+  const order = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+  const now = new Date();
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const candidate = new Date(now.getTime() + offset * 86400000);
+    const engDay = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(candidate);
+    if (allowed.includes(engDay)) {
+      const arDay = ARABIC_TO_ENGLISH_DAY[engDay] || engDay;
+      if (offset === 0) return `اليوم (${arDay})`;
+      if (offset === 1) return `غداً (${arDay})`;
+      return `${arDay} (${candidate.toISOString().slice(0, 10)})`;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          reject(new Error('لازم تسمح للتطبيق بالوصول لموقعك عشان نحدد مكان الركنة.'))
-        } else {
-          reject(new Error('تعذّر تحديد موقعك — تأكد إن الـ GPS شغال وحاول تاني.'))
-        }
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    )
-  })
+  }
+  const sorted = [...allowed].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return ARABIC_TO_ENGLISH_DAY[sorted[0]] || sorted[0];
 }
 
-export default function CustomerScreen({ user }: Props) {
-  const [vehicles, setVehicles] = useState<Vehicle[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [showAdd, setShowAdd] = useState(false)
-  const [showComplaintFor, setShowComplaintFor] = useState<number | null>(null)
+export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [loadingVehicles, setLoadingVehicles] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const [makeModel, setMakeModel] = useState('');
+  const [licensePlate, setLicensePlate] = useState('');
+  const [color, setColor] = useState('أسود');
+  const [washType, setWashType] = useState<WashType>('dry');
+  const [weeklyFrequency, setWeeklyFrequency] = useState<number>(3);
+  const [preferredDays, setPreferredDays] = useState<string[]>([
+    'Saturday',
+    'Monday',
+    'Wednesday',
+  ]);
+  const [latitude, setLatitude] = useState<string>('30.0444');
+  const [longitude, setLongitude] = useState<string>('31.2357');
+  const [locationNotes, setLocationNotes] = useState<string>('');
+  const [submittingCar, setSubmittingCar] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  const [complaintVehicleId, setComplaintVehicleId] = useState<string>('');
+  const [complaintType, setComplaintType] = useState<string>('bad_wash');
+  const [complaintComment, setComplaintComment] = useState<string>('');
+  const [submittingComplaint, setSubmittingComplaint] = useState(false);
+
+  const loadVehicles = useCallback(async () => {
+    setLoadingVehicles(true);
     try {
-      setVehicles(await getUserVehicles(user.id))
+      const list = await getUserVehicles(user.id);
+      setVehicles(list);
+      if (list.length > 0 && !complaintVehicleId) {
+        setComplaintVehicleId(String(list[0].id));
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+      setError(err instanceof Error ? err.message : 'تعذر تحميل السيارات.');
     } finally {
-      setLoading(false)
+      setLoadingVehicles(false);
     }
-  }, [user.id])
+  }, [user.id, complaintVehicleId]);
 
   useEffect(() => {
-    void load()
-  }, [load])
+    loadVehicles();
+  }, [loadVehicles]);
 
-  if (loading) return <Spinner label="جارٍ تحميل عربياتك…" />
-  if (error) return <ErrorBox message={error} onRetry={() => void load()} />
+  const toggleDay = (dayKey: string) => {
+    if (dayKey === 'Friday') return;
+    setPreferredDays((prev) =>
+      prev.includes(dayKey) ? prev.filter((d) => d !== dayKey) : [...prev, dayKey]
+    );
+  };
 
-  return (
-    <div className="stack">
-      <div className="row-between">
-        <h2>🚗 عربياتي</h2>
-        <button className="btn gold small" type="button" onClick={() => setShowAdd((v) => !v)}>
-          {showAdd ? 'إلغاء' : '＋ إضافة عربية'}
-        </button>
-      </div>
-
-      {showAdd ? (
-        <AddVehicleForm
-          userId={user.id}
-          onDone={() => {
-            setShowAdd(false)
-            void load()
-          }}
-          onCancel={() => setShowAdd(false)}
-        />
-      ) : null}
-
-      {vehicles.length === 0 ? (
-        <EmptyState icon="🚗" text="لسه مضفتش أي عربية — ضيف أول عربية عشان نبدأ نغسلهالك." />
-      ) : (
-        vehicles.map((v) => (
-          <VehicleCard
-            key={v.id}
-            vehicle={v}
-            onComplaint={() => setShowComplaintFor(v.id)}
-            onLocationUpdated={() => void load()}
-          />
-        ))
-      )}
-
-      {showComplaintFor !== null ? (
-        <ComplaintForm
-          userId={user.id}
-          vehicleId={showComplaintFor}
-          vehicleLabel={
-            vehicles.find((v) => v.id === showComplaintFor)?.make_model ?? 'العربية'
+  const handleFetchGps = async () => {
+    setLocating(true);
+    setError(null);
+    try {
+      const perm = await Geolocation.requestPermissions();
+      if (perm.location === 'denied') {
+        throw new Error('تم رفض إذن الوصول للموقع الجغرافي (GPS).');
+      }
+      const pos = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+      setLatitude(String(pos.coords.latitude.toFixed(6)));
+      setLongitude(String(pos.coords.longitude.toFixed(6)));
+      setFeedback('تم تحديد موقع الركنة الحالي عبر GPS.');
+    } catch (err) {
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setLatitude(String(pos.coords.latitude.toFixed(6)));
+            setLongitude(String(pos.coords.longitude.toFixed(6)));
+            setFeedback('تم تحديد موقع الركنة الحالي عبر المتصفح.');
+            setLocating(false);
+          },
+          () => {
+            setError(err instanceof Error ? err.message : 'تعذر تحديد الموقع الجغرافي.');
+            setLocating(false);
           }
-          onDone={() => setShowComplaintFor(null)}
-          onCancel={() => setShowComplaintFor(null)}
-        />
-      ) : null}
-
-      <Card className="note-card">
-        <h3>🧽 حالة الغسيل</h3>
-        <p>
-          مواعيد الغسيل بتتحدد من الأيام المفضلة اللي اخترتها لكل عربية (من غير الجمعة).
-        </p>
-        <p className="muted small">
-          حالة الغسيل لحظة بلحظة (اتغسلت ولا لسه) لسه محتاجة endpoint في الباك إند — مثال:{' '}
-          <code dir="ltr">GET /api/users/:id/tasks</code> — اطلبه من فريق الباك إند عشان يظهر هنا.
-        </p>
-      </Card>
-    </div>
-  )
-}
-
-function VehicleCard({
-  vehicle: v,
-  onComplaint,
-  onLocationUpdated,
-}: {
-  vehicle: Vehicle
-  onComplaint: () => void
-  onLocationUpdated: () => void
-}) {
-  const [locBusy, setLocBusy] = useState(false)
-  const [locMsg, setLocMsg] = useState('')
-
-  async function refreshLocation() {
-    setLocBusy(true)
-    setLocMsg('')
-    try {
-      const { lat, lng } = await gpsPosition()
-      await updateVehicleLocation(v.id, lat, lng)
-      setLocMsg('✅ تم تحديث موقع الركنة.')
-      onLocationUpdated()
-    } catch (err) {
-      setLocMsg(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+        );
+        return;
+      }
+      setError(err instanceof Error ? err.message : 'تعذر تحديد الموقع الجغرافي.');
     } finally {
-      setLocBusy(false)
+      setLocating(false);
     }
-  }
+  };
 
-  const dayNames = (v.preferred_days ?? [])
-    .map((d) => WEEK_DAYS.find((w) => w.en === d)?.ar ?? d)
-    .join('، ')
+  const handleAddVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setError(null);
 
-  return (
-    <Card>
-      <div className="row-between">
-        <strong>
-          {v.make_model} — {v.license_plate}
-        </strong>
-        <span className="badge">{WASH_TYPE_AR[v.wash_type] ?? v.wash_type}</span>
-      </div>
-      <p className="muted">
-        اللون: {v.color} • {v.weekly_frequency} مرات في الأسبوع
-      </p>
-      <p className="muted">الأيام المفضلة: {dayNames || '—'}</p>
-      {v.location_notes ? <p className="muted">📍 ملاحظات الموقع: {v.location_notes}</p> : null}
-      {v.google_maps_url ? (
-        <a className="btn small outline" href={v.google_maps_url} target="_blank" rel="noreferrer">
-          📍 فتح موقع الركنة على الخريطة
-        </a>
-      ) : (
-        <p className="muted small">مفيش موقع ركنة مسجّل للعربية دي.</p>
-      )}
-      {locMsg ? <p className="small">{locMsg}</p> : null}
-      <div className="btn-row">
-        <button className="btn small" type="button" onClick={() => void refreshLocation()} disabled={locBusy}>
-          {locBusy ? 'جارٍ تحديد الموقع…' : '📍 تحديث موقع الركنة (GPS)'}
-        </button>
-        <button className="btn small danger-outline" type="button" onClick={onComplaint}>
-          ⚠️ تقديم شكوى
-        </button>
-      </div>
-    </Card>
-  )
-}
+    const latNum = Number(latitude);
+    const lngNum = Number(longitude);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+      setError('يرجى إدخال خط عرض وخط طول صحيحين.');
+      return;
+    }
 
-function AddVehicleForm({
-  userId,
-  onDone,
-  onCancel,
-}: {
-  userId: number
-  onDone: () => void
-  onCancel: () => void
-}) {
-  const [makeModel, setMakeModel] = useState('')
-  const [plate, setPlate] = useState('')
-  const [color, setColor] = useState('')
-  const [washType, setWashType] = useState<WashType>('dry')
-  const [frequency, setFrequency] = useState(2)
-  const [days, setDays] = useState<string[]>(['Saturday', 'Monday', 'Wednesday'])
-  const [lat, setLat] = useState('')
-  const [lng, setLng] = useState('')
-  const [notes, setNotes] = useState('')
-  const [gpsBusy, setGpsBusy] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+    const cleanDays = preferredDays.filter((d) => d !== 'Friday');
+    if (cleanDays.length === 0) {
+      setError('اختر يوماً واحداً على الأقل للغسيل (الجمعة إجازة).');
+      return;
+    }
 
-  function toggleDay(day: string) {
-    setDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]))
-  }
-
-  async function useGps() {
-    setGpsBusy(true)
-    setError('')
+    setSubmittingCar(true);
     try {
-      const { lat: la, lng: ln } = await gpsPosition()
-      setLat(String(la))
-      setLng(String(ln))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
-    } finally {
-      setGpsBusy(false)
-    }
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    const latitude = Number(lat)
-    const longitude = Number(lng)
-    if (!makeModel.trim() || !plate.trim()) {
-      setError('اكتب موديل العربية ورقم اللوحة.')
-      return
-    }
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setError('لازم تحدد موقع الركنة — دوس «تحديد موقعي بالـ GPS» أو اكتب الإحداثيات يدوياً.')
-      return
-    }
-    if (days.length === 0) {
-      setError('اختار يوم واحد على الأقل من الأيام المفضلة.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      await createVehicle({
-        user_id: userId,
-        make_model: makeModel.trim(),
-        license_plate: plate.trim(),
-        color: color.trim() || 'أسود',
+      const created = await createVehicle({
+        user_id: user.id,
+        make_model: makeModel,
+        license_plate: licensePlate,
+        color,
         wash_type: washType,
-        weekly_frequency: frequency,
-        preferred_days: days,
-        latitude,
-        longitude,
-        location_notes: notes.trim() || undefined,
-      })
-      onDone()
+        weekly_frequency: weeklyFrequency,
+        preferred_days: cleanDays,
+        latitude: latNum,
+        longitude: lngNum,
+        location_notes: locationNotes.trim() ? locationNotes.trim() : null,
+      });
+      setMakeModel('');
+      setLicensePlate('');
+      setLocationNotes('');
+      setComplaintVehicleId(String(created.id));
+      setFeedback('تمت إضافة السيارة وحفظ موقع الركنة بنجاح.');
+      await loadVehicles();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+      setError(err instanceof Error ? err.message : 'حدث خطأ أثناء إضافة السيارة.');
     } finally {
-      setBusy(false)
+      setSubmittingCar(false);
     }
-  }
+  };
 
-  return (
-    <Card>
-      <h3>إضافة عربية جديدة</h3>
-      <form onSubmit={(e) => void handleSubmit(e)} className="stack">
-        <Field label="الموديل (الماركة والموديل)">
-          <input type="text" placeholder="مثال: تويوتا كورولا 2020" value={makeModel} onChange={(e) => setMakeModel(e.target.value)} />
-        </Field>
-        <Field label="رقم اللوحة">
-          <input type="text" placeholder="مثال: س ع أ 1234" value={plate} onChange={(e) => setPlate(e.target.value)} />
-        </Field>
-        <Field label="اللون">
-          <input type="text" placeholder="مثال: أسود" value={color} onChange={(e) => setColor(e.target.value)} />
-        </Field>
-        <Field label="نوع الغسيل">
-          <div className="segmented">
-            <button type="button" className={washType === 'dry' ? 'active' : ''} onClick={() => setWashType('dry')}>
-              🧴 غسيل جاف
-            </button>
-            <button type="button" className={washType === 'water' ? 'active' : ''} onClick={() => setWashType('water')}>
-              💧 غسيل بالمياه
-            </button>
-          </div>
-        </Field>
-        <Field label="عدد مرات الغسيل في الأسبوع">
-          <input
-            type="number"
-            min={1}
-            max={6}
-            value={frequency}
-            onChange={(e) => setFrequency(Math.max(1, Math.min(6, Number(e.target.value) || 1)))}
-          />
-        </Field>
-        <Field label="الأيام المفضلة (الجمعة مستثناة)">
-          <div className="chips">
-            {WEEK_DAYS.map((d) => (
-              <button
-                key={d.en}
-                type="button"
-                className={`chip ${days.includes(d.en) ? 'active' : ''}`}
-                onClick={() => toggleDay(d.en)}
-                aria-pressed={days.includes(d.en)}
-              >
-                {d.ar}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <Field label="موقع الركنة">
-          <div className="btn-row">
-            <button className="btn small" type="button" onClick={() => void useGps()} disabled={gpsBusy}>
-              {gpsBusy ? 'جارٍ تحديد الموقع…' : '📍 تحديد موقعي بالـ GPS'}
-            </button>
-          </div>
-          <div className="coords-row">
-            <input type="number" step="any" dir="ltr" placeholder="خط العرض (Latitude)" value={lat} onChange={(e) => setLat(e.target.value)} />
-            <input type="number" step="any" dir="ltr" placeholder="خط الطول (Longitude)" value={lng} onChange={(e) => setLng(e.target.value)} />
-          </div>
-        </Field>
-        <Field label="ملاحظات الموقع (اختياري)">
-          <input type="text" placeholder="مثال: قدام العمارة رقم 5، الدور الأرضي" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        {error ? <ErrorBox message={error} /> : null}
-        <div className="btn-row">
-          <button className="btn gold" type="submit" disabled={busy}>
-            {busy ? 'جارٍ الحفظ…' : 'حفظ العربية'}
-          </button>
-          <button className="btn outline" type="button" onClick={onCancel}>
-            إلغاء
-          </button>
-        </div>
-      </form>
-    </Card>
-  )
-}
-
-function ComplaintForm({
-  userId,
-  vehicleId,
-  vehicleLabel,
-  onDone,
-  onCancel,
-}: {
-  userId: number
-  vehicleId: number
-  vehicleLabel: string
-  onDone: () => void
-  onCancel: () => void
-}) {
-  const [type, setType] = useState(COMPLAINT_TYPES[0].value)
-  const [comment, setComment] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [done, setDone] = useState(false)
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!comment.trim()) {
-      setError('اكتب تعليق يوضح الشكوى.')
-      return
+  const handleUpdateCarLocation = async (car: Vehicle) => {
+    setFeedback(null);
+    setError(null);
+    const latNum = Number(latitude);
+    const lngNum = Number(longitude);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+      setError('أدخل إحداثيات صحيحة أولاً لتحديث موقع السيارة.');
+      return;
     }
-    setBusy(true)
-    setError('')
+    try {
+      await updateVehicleLocation(car.id, {
+        latitude: latNum,
+        longitude: lngNum,
+        location_notes: locationNotes.trim() ? locationNotes.trim() : car.location_notes,
+      });
+      setFeedback(`تم تحديث موقع ركنة السيارة (${car.make_model}).`);
+      await loadVehicles();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث الموقع.');
+    }
+  };
+
+  const handleComplaintSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setError(null);
+
+    const vId = Number(complaintVehicleId);
+    if (!vId) {
+      setError('اختر السيارة المراد تقديم الشكوى عليها.');
+      return;
+    }
+
+    setSubmittingComplaint(true);
     try {
       await createComplaint({
-        user_id: userId,
-        vehicle_id: vehicleId,
-        complaint_type: type,
-        comment: comment.trim(),
-      })
-      setDone(true)
+        user_id: user.id,
+        vehicle_id: vId,
+        complaint_type: complaintType,
+        comment: complaintComment,
+      });
+      setComplaintComment('');
+      setFeedback('تم إرسال شكواك بنجاح وسيتم تنبيه الفني على السيارة.');
+      await loadVehicles();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+      setError(err instanceof Error ? err.message : 'تعذر إرسال الشكوى.');
     } finally {
-      setBusy(false)
+      setSubmittingComplaint(false);
     }
-  }
+  };
 
-  if (done) {
-    return (
-      <Card>
-        <p>✅ تم تسجيل الشكوى وتنبيه العامل بها — الإدارة هترد عليك قريب.</p>
-        <button className="btn gold" type="button" onClick={onDone}>
-          تمام
-        </button>
-      </Card>
-    )
-  }
+  const previewLat = Number(latitude);
+  const previewLng = Number(longitude);
+  const hasValidPreview = Number.isFinite(previewLat) && Number.isFinite(previewLng);
+  const bbox = hasValidPreview
+    ? `${(previewLng - 0.008).toFixed(6)},${(previewLat - 0.006).toFixed(6)},${(previewLng + 0.008).toFixed(6)},${(previewLat + 0.006).toFixed(6)}`
+    : '';
 
   return (
-    <Card>
-      <h3>⚠️ شكوى على: {vehicleLabel}</h3>
-      <form onSubmit={(e) => void handleSubmit(e)} className="stack">
-        <Field label="نوع الشكوى">
-          <select value={type} onChange={(e) => setType(e.target.value)}>
-            {COMPLAINT_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.ar}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="التعليق">
-          <textarea rows={3} placeholder="اشرح اللي حصل…" value={comment} onChange={(e) => setComment(e.target.value)} />
-        </Field>
-        {error ? <ErrorBox message={error} /> : null}
-        <div className="btn-row">
-          <button className="btn gold" type="submit" disabled={busy}>
-            {busy ? 'جارٍ الإرسال…' : 'إرسال الشكوى'}
+    <div className="gw-stack">
+      {feedback && <div className="gw-alert gw-alert-success">{feedback}</div>}
+      {error && <div className="gw-alert gw-alert-error">{error}</div>}
+
+      <div className="gw-card">
+        <h2 className="gw-section-title">سياراتي وحالة الغسيل</h2>
+        {loadingVehicles ? (
+          <p className="gw-muted">جاري تحميل السيارات...</p>
+        ) : vehicles.length === 0 ? (
+          <p className="gw-muted">لم تقم بإضافة أي سيارة بعد.</p>
+        ) : (
+          <div className="gw-car-list">
+            {vehicles.map((car) => {
+              const latestStatusText =
+                car.latest_task?.status === 'completed'
+                  ? 'تم الغسيل'
+                  : car.latest_task?.status === 'pending'
+                    ? 'قيد الانتظار'
+                    : 'لا توجد غسلة حالية';
+
+              return (
+                <div key={car.id} className="gw-subcard">
+                  <div className="gw-row-between">
+                    <div>
+                      <strong className="gw-gold-text">{car.make_model}</strong>
+                      <div className="gw-muted">
+                        اللوحة: {car.license_plate} — اللون: {car.color} — النوع:{' '}
+                        {car.wash_type === 'dry' ? 'غسيل جاف' : 'غسيل بالمياه'}
+                      </div>
+                    </div>
+                    <span className="gw-badge">
+                      {car.latest_task?.status === 'completed' ? 'مكتمل' : latestStatusText}
+                    </span>
+                  </div>
+
+                  <div className="gw-meta-line">
+                    <span>الغسلة القادمة: {getNextWashLabel(car.preferred_days)}</span>
+                    <span>التكرار: {car.weekly_frequency}x أسبوعياً</span>
+                  </div>
+
+                  {car.location_notes && (
+                    <div className="gw-notes-box">ملاحظات الركنة: {car.location_notes}</div>
+                  )}
+
+                  <div className="gw-actions-row">
+                    <a
+                      href={car.google_maps_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="gw-link-gold"
+                    >
+                      فتح موقع السيارة على خرائط جوجل
+                    </a>
+                    <button
+                      type="button"
+                      className="gw-btn gw-btn-outline"
+                      onClick={() => handleUpdateCarLocation(car)}
+                    >
+                      تحديث الموقع بالإحداثيات الحالية
+                    </button>
+                  </div>
+
+                  {car.latest_task?.status === 'completed' &&
+                    car.latest_task.completion_photo_url && (
+                      <div className="gw-photo-preview">
+                        <div className="gw-muted">صورة إتمام الغسيل:</div>
+                        <img
+                          src={car.latest_task.completion_photo_url}
+                          alt={`صورة غسيل ${car.make_model}`}
+                          className="gw-wash-img"
+                        />
+                      </div>
+                    )}
+
+                  {car.complaints && car.complaints.length > 0 && (
+                    <div className="gw-complaints-history">
+                      {car.complaints.map((c) => (
+                        <div key={c.id} className="gw-complaint-item">
+                          <div>
+                            <strong>شكوى:</strong> {c.comment} ({c.status})
+                          </div>
+                          {c.admin_response && (
+                            <div className="gw-admin-reply">
+                              <strong>رد الإدارة:</strong> {c.admin_response}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="gw-card">
+        <h2 className="gw-section-title">إضافة سيارة جديدة وتحديد موقع الركنة</h2>
+        <form onSubmit={handleAddVehicle} className="gw-form">
+          <div className="gw-grid-2">
+            <label className="gw-field">
+              <span>ماركة وموديل السيارة</span>
+              <input
+                type="text"
+                value={makeModel}
+                onChange={(e) => setMakeModel(e.target.value)}
+                placeholder="مثال: شيفروليه لانوس 2009"
+                required
+              />
+            </label>
+
+            <label className="gw-field">
+              <span>رقم اللوحة</span>
+              <input
+                type="text"
+                value={licensePlate}
+                onChange={(e) => setLicensePlate(e.target.value)}
+                placeholder="مثال: أ ب ج 1234"
+                required
+              />
+            </label>
+          </div>
+
+          <div className="gw-grid-3">
+            <label className="gw-field">
+              <span>اللون</span>
+              <input
+                type="text"
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                placeholder="أسود"
+              />
+            </label>
+
+            <label className="gw-field">
+              <span>نوع الغسيل</span>
+              <select
+                value={washType}
+                onChange={(e) => setWashType(e.target.value === 'water' ? 'water' : 'dry')}
+              >
+                <option value="dry">جاف (Dry)</option>
+                <option value="water">مياه (Water)</option>
+              </select>
+            </label>
+
+            <label className="gw-field">
+              <span>عدد مرات الغسيل أسبوعياً</span>
+              <input
+                type="number"
+                min={1}
+                max={6}
+                value={weeklyFrequency}
+                onChange={(e) => setWeeklyFrequency(Number(e.target.value) || 2)}
+              />
+            </label>
+          </div>
+
+          <div className="gw-field">
+            <span>الأيام المفضلة للغسيل (الجمعة إجازة ولا يتم الغسيل فيها)</span>
+            <div className="gw-days-grid">
+              {WEEKDAYS.map((day) => {
+                const checked = !day.disabled && preferredDays.includes(day.key);
+                return (
+                  <label
+                    key={day.key}
+                    className={`gw-day-chip ${day.disabled ? 'disabled' : ''} ${checked ? 'selected' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={day.disabled}
+                      checked={checked}
+                      onChange={() => toggleDay(day.key)}
+                    />
+                    <span>{day.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="gw-row-between">
+            <span className="gw-gold-text">موقع ركنة السيارة (GPS)</span>
+            <button
+              type="button"
+              className="gw-btn gw-btn-outline"
+              onClick={handleFetchGps}
+              disabled={locating}
+            >
+              {locating ? 'جاري تحديد الموقع...' : 'تحديد موقعي الآن عبر GPS'}
+            </button>
+          </div>
+
+          <div className="gw-grid-2">
+            <label className="gw-field">
+              <span>خط العرض (Latitude)</span>
+              <input
+                type="text"
+                dir="ltr"
+                value={latitude}
+                onChange={(e) => setLatitude(e.target.value)}
+                required
+              />
+            </label>
+
+            <label className="gw-field">
+              <span>خط الطول (Longitude)</span>
+              <input
+                type="text"
+                dir="ltr"
+                value={longitude}
+                onChange={(e) => setLongitude(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+
+          {hasValidPreview && (
+            <div className="gw-map-box">
+              <iframe
+                title="معاينة موقع السيارة على الخريطة"
+                src={`https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${encodeURIComponent(`${previewLat},${previewLng}`)}`}
+                className="gw-map-iframe"
+                loading="lazy"
+              />
+            </div>
+          )}
+
+          <label className="gw-field">
+            <span>ملاحظات مكان الركنة للفني</span>
+            <input
+              type="text"
+              value={locationNotes}
+              onChange={(e) => setLocationNotes(e.target.value)}
+              placeholder="مثال: أمام العقار رقم 12 بجوار شجرة"
+            />
+          </label>
+
+          <button type="submit" className="gw-btn gw-btn-gold" disabled={submittingCar}>
+            {submittingCar ? 'جاري الحفظ...' : 'حفظ السيارة'}
           </button>
-          <button className="btn outline" type="button" onClick={onCancel}>
-            إلغاء
+        </form>
+      </div>
+
+      <div className="gw-card">
+        <h2 className="gw-section-title">تقديم شكوى أو ملاحظة على الغسيل</h2>
+        <form onSubmit={handleComplaintSubmit} className="gw-form">
+          <label className="gw-field">
+            <span>اختر السيارة</span>
+            <select
+              value={complaintVehicleId}
+              onChange={(e) => setComplaintVehicleId(e.target.value)}
+              required
+            >
+              <option value="">اختر سيارة</option>
+              {vehicles.map((v) => (
+                <option key={v.id} value={String(v.id)}>
+                  {v.make_model} — {v.license_plate}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="gw-field">
+            <span>نوع الشكوى</span>
+            <select value={complaintType} onChange={(e) => setComplaintType(e.target.value)}>
+              <option value="bad_wash">جودة الغسيل غير مرضية</option>
+              <option value="missed_wash">لم يتم الغسيل في الموعد</option>
+              <option value="parking_issue">مشكلة في الوصول لمكان الركنة</option>
+              <option value="other">ملاحظة أخرى</option>
+            </select>
+          </label>
+
+          <label className="gw-field">
+            <span>تفاصيل الشكوى</span>
+            <textarea
+              rows={3}
+              value={complaintComment}
+              onChange={(e) => setComplaintComment(e.target.value)}
+              placeholder="اكتب ملاحظتك بوضوح ليراها الفني والإدارة..."
+              required
+            />
+          </label>
+
+          <button type="submit" className="gw-btn gw-btn-gold" disabled={submittingComplaint}>
+            {submittingComplaint ? 'جاري الإرسال...' : 'إرسال الشكوى'}
           </button>
-        </div>
-      </form>
-    </Card>
-  )
-}
+        </form>
+      </div>
+    </div>
+  );
+};

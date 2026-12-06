@@ -1,9 +1,8 @@
-/**
- * رابط الباك إند (Express) — لازم يتغيّر لرابط الباك إند الحقيقي بعد نشره.
- * مثال: 'https://gold-wash-api.example.com/api'
- * لحد ما يتغيّر، كل الشاشات هتعرض رسالة خطأ واضحة بدل بيانات وهمية.
- */
-export const API_BASE_URL = 'https://YOUR-GOLD-WASH-BACKEND/api'
+const envApiBase =
+  typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
+    ? String(import.meta.env.VITE_API_BASE_URL).trim()
+    : '';
 
-/** هل رابط الباك إند لسه placeholder؟ (عشان رسالة الخطأ تبقى أوضح) */
-export const API_URL_IS_PLACEHOLDER = API_BASE_URL.includes('YOUR-GOLD-WASH-BACKEND')
+export const API_BASE_URL = envApiBase
+  ? envApiBase.replace(/\/+$/, '')
+  : 'http://10.0.2.2:3000/api';

@@ -1,308 +1,246 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { getAdminComplaints, getAdminTasks, getUserVehicles, respondComplaint, todayStr } from '../api'
-import type { Complaint, ComplaintStatus, Vehicle, WorkerTask } from '../types'
-import { COMPLAINT_STATUS_AR, WASH_TYPE_AR } from '../types'
-import { Card, EmptyState, ErrorBox, Field, Spinner } from '../ui'
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  getAdminComplaints,
+  getAdminTasks,
+  getAdminUsers,
+  respondToComplaint,
+} from '../api';
+import type {
+  AdminComplaint,
+  AdminTask,
+  AdminUserWithVehicles,
+  ComplaintStatus,
+} from '../types';
 
-type Tab = 'complaints' | 'tasks' | 'users'
+export const AdminScreen: React.FC = () => {
+  const [tab, setTab] = useState<'tasks' | 'complaints' | 'users'>('tasks');
+  const [tasks, setTasks] = useState<AdminTask[]>([]);
+  const [complaints, setComplaints] = useState<AdminComplaint[]>([]);
+  const [users, setUsers] = useState<AdminUserWithVehicles[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-export default function AdminScreen() {
-  const [tab, setTab] = useState<Tab>('complaints')
+  const [replyTextById, setReplyTextById] = useState<Record<number, string>>({});
+  const [statusById, setStatusById] = useState<Record<number, ComplaintStatus>>({});
+  const [savingId, setSavingId] = useState<number | null>(null);
 
-  return (
-    <div className="stack">
-      <h2>🛡️ لوحة الأدمن</h2>
-      <div className="segmented">
-        <button type="button" className={tab === 'complaints' ? 'active' : ''} onClick={() => setTab('complaints')}>
-          💬 الشكاوى
-        </button>
-        <button type="button" className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>
-          🧽 مهام اليوم
-        </button>
-        <button type="button" className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>
-          👥 المستخدمون والعربيات
-        </button>
-      </div>
-
-      {tab === 'complaints' ? <ComplaintsTab /> : null}
-      {tab === 'tasks' ? <AdminTasksTab /> : null}
-      {tab === 'users' ? <UsersTab /> : null}
-    </div>
-  )
-}
-
-function ComplaintsTab() {
-  const [complaints, setComplaints] = useState<Complaint[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [filter, setFilter] = useState<'all' | ComplaintStatus>('all')
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setComplaints(await getAdminComplaints())
+      const [tasksData, complaintsData, usersData] = await Promise.all([
+        getAdminTasks(),
+        getAdminComplaints(),
+        getAdminUsers(),
+      ]);
+      setTasks(tasksData);
+      setComplaints(complaintsData);
+      setUsers(usersData);
+
+      const nextReplies: Record<number, string> = {};
+      const nextStatuses: Record<number, ComplaintStatus> = {};
+      for (const c of complaintsData) {
+        nextReplies[c.id] = c.admin_response || '';
+        nextStatuses[c.id] = c.status;
+      }
+      setReplyTextById(nextReplies);
+      setStatusById(nextStatuses);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
+      setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات الإدارة.');
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }, [])
+  }, []);
 
   useEffect(() => {
-    void load()
-  }, [load])
+    loadAll();
+  }, [loadAll]);
 
-  const shown = filter === 'all' ? complaints : complaints.filter((c) => c.status === filter)
-  const openCount = complaints.filter((c) => c.status === 'open').length
+  const handleSendReply = async (complaintId: number) => {
+    const responseText = (replyTextById[complaintId] || '').trim();
+    const nextStatus = statusById[complaintId] || 'resolved';
+    if (!responseText) {
+      setError('اكتب نص الرد قبل الحفظ.');
+      return;
+    }
 
-  if (loading) return <Spinner label="جارٍ تحميل الشكاوى…" />
-  if (error) return <ErrorBox message={error} onRetry={() => void load()} />
+    setSavingId(complaintId);
+    setError(null);
+    setFeedback(null);
+    try {
+      await respondToComplaint(complaintId, {
+        admin_response: responseText,
+        status: nextStatus,
+      });
+      setFeedback(`تم حفظ الرد على الشكوى رقم #${complaintId}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ الرد.');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   return (
-    <div className="stack">
-      <div className="row-between">
-        <p className="muted">
-          {complaints.length} شكوى — {openCount} مفتوحة
-        </p>
-        <button className="btn small outline" type="button" onClick={() => void load()}>
-          ↻ تحديث
-        </button>
-      </div>
-      <div className="chips">
-        {(
-          [
-            ['all', 'الكل'],
-            ['open', 'مفتوحة'],
-            ['in_progress', 'قيد المعالجة'],
-            ['resolved', 'تم حلها'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={`chip ${filter === value ? 'active' : ''}`}
-            onClick={() => setFilter(value)}
-          >
-            {label}
+    <div className="gw-stack">
+      {feedback && <div className="gw-alert gw-alert-success">{feedback}</div>}
+      {error && <div className="gw-alert gw-alert-error">{error}</div>}
+
+      <div className="gw-card">
+        <div className="gw-row-between">
+          <h2 className="gw-section-title">لوحة تحكم الإدارة</h2>
+          <button type="button" className="gw-btn gw-btn-outline" onClick={loadAll}>
+            تحديث البيانات
           </button>
-        ))}
-      </div>
-      {shown.length === 0 ? (
-        <EmptyState icon="💬" text="مفيش شكاوى في الفئة دي." />
-      ) : (
-        shown.map((c) => (
-          <ComplaintCard key={c.id} complaint={c} onUpdated={() => void load()} />
-        ))
-      )}
-    </div>
-  )
-}
+        </div>
 
-function ComplaintCard({ complaint: c, onUpdated }: { complaint: Complaint; onUpdated: () => void }) {
-  const [response, setResponse] = useState(c.admin_response ?? '')
-  const [status, setStatus] = useState<ComplaintStatus>(c.status)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+        <div className="gw-auth-tabs">
+          <button
+            type="button"
+            className={`gw-tab ${tab === 'tasks' ? 'active' : ''}`}
+            onClick={() => setTab('tasks')}
+          >
+            المهام ({tasks.length})
+          </button>
+          <button
+            type="button"
+            className={`gw-tab ${tab === 'complaints' ? 'active' : ''}`}
+            onClick={() => setTab('complaints')}
+          >
+            الشكاوى ({complaints.length})
+          </button>
+          <button
+            type="button"
+            className={`gw-tab ${tab === 'users' ? 'active' : ''}`}
+            onClick={() => setTab('users')}
+          >
+            المستخدمون والسيارات ({users.length})
+          </button>
+        </div>
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!response.trim()) {
-      setError('اكتب نص الرد قبل ما تبعته.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      await respondComplaint(c.id, response.trim(), status)
-      setSaved(true)
-      onUpdated()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
-    } finally {
-      setBusy(false)
-    }
-  }
+        {loading ? (
+          <p className="gw-muted">جاري التحميل...</p>
+        ) : tab === 'tasks' ? (
+          <div className="gw-car-list">
+            {tasks.length === 0 ? (
+              <p className="gw-muted">لا توجد مهام مسجلة حالياً.</p>
+            ) : (
+              tasks.map((t) => (
+                <div key={t.id} className="gw-subcard">
+                  <div className="gw-row-between">
+                    <strong className="gw-gold-text">
+                      مهمة #{t.id} — {t.make_model} ({t.license_plate})
+                    </strong>
+                    <span className="gw-badge">
+                      {t.status === 'completed' ? 'مكتمل' : 'قيد الانتظار'}
+                    </span>
+                  </div>
+                  <div className="gw-muted">
+                    التاريخ: {t.task_date} — النطاق: #{t.cluster_id ?? '—'} — العميل: {t.customer_name} (
+                    {t.customer_phone})
+                  </div>
+                  {t.has_complaint && (
+                    <div className="gw-complaint-tag">مرتبطة بشكوى نشطة</div>
+                  )}
+                  <a
+                    href={t.google_maps_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="gw-link-gold"
+                  >
+                    عرض موقع السيارة
+                  </a>
+                </div>
+              ))
+            )}
+          </div>
+        ) : tab === 'complaints' ? (
+          <div className="gw-car-list">
+            {complaints.length === 0 ? (
+              <p className="gw-muted">لا توجد شكاوى حالياً.</p>
+            ) : (
+              complaints.map((c) => (
+                <div key={c.id} className="gw-subcard">
+                  <div className="gw-row-between">
+                    <strong className="gw-gold-text">
+                      شكوى #{c.id} — {c.make_model} ({c.license_plate})
+                    </strong>
+                    <span className="gw-badge">{c.status}</span>
+                  </div>
+                  <div className="gw-muted">
+                    العميل: {c.customer_name} ({c.customer_phone}) — النوع: {c.complaint_type}
+                  </div>
+                  <div className="gw-notes-box">{c.comment}</div>
 
-  return (
-    <Card>
-      <div className="row-between">
-        <strong>شكوى #{c.id}</strong>
-        <span className="badge">{COMPLAINT_STATUS_AR[c.status]}</span>
-      </div>
-      <p className="muted small">
-        نوع الشكوى: {c.complaint_type} • عربية رقم {c.vehicle_id}
-        {c.daily_task_id ? ` • مهمة #${c.daily_task_id}` : ''}
-      </p>
-      <p>💬 {c.comment}</p>
-      {c.admin_response ? (
-        <p className="muted small">الرد الحالي: {c.admin_response}</p>
-      ) : null}
-      <form onSubmit={(e) => void handleSubmit(e)} className="stack">
-        <Field label="نص الرد">
-          <textarea rows={3} placeholder="اكتب ردك للعميل…" value={response} onChange={(e) => setResponse(e.target.value)} />
-        </Field>
-        <Field label="تغيير الحالة">
-          <select value={status} onChange={(e) => setStatus(e.target.value as ComplaintStatus)}>
-            <option value="open">مفتوحة</option>
-            <option value="in_progress">قيد المعالجة</option>
-            <option value="resolved">تم حلها</option>
-          </select>
-        </Field>
-        {error ? <ErrorBox message={error} /> : null}
-        {saved ? <p className="done-note">✅ تم إرسال الرد للعميل.</p> : null}
-        <button className="btn gold small" type="submit" disabled={busy}>
-          {busy ? 'جارٍ الإرسال…' : 'إرسال الرد'}
-        </button>
-      </form>
-    </Card>
-  )
-}
+                  <div className="gw-form">
+                    <label className="gw-field">
+                      <span>حالة الشكوى</span>
+                      <select
+                        value={statusById[c.id] || c.status}
+                        onChange={(e) =>
+                          setStatusById((prev) => ({
+                            ...prev,
+                            [c.id]: e.target.value as ComplaintStatus,
+                          }))
+                        }
+                      >
+                        <option value="open">مفتوحة (open)</option>
+                        <option value="in_progress">قيد المعالجة (in_progress)</option>
+                        <option value="resolved">تم الحل (resolved)</option>
+                      </select>
+                    </label>
 
-function AdminTasksTab() {
-  const [date, setDate] = useState(todayStr())
-  const [tasks, setTasks] = useState<WorkerTask[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+                    <label className="gw-field">
+                      <span>رد الإدارة للعميل</span>
+                      <textarea
+                        rows={2}
+                        value={replyTextById[c.id] ?? ''}
+                        onChange={(e) =>
+                          setReplyTextById((prev) => ({
+                            ...prev,
+                            [c.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="اكتب رد الإدارة..."
+                      />
+                    </label>
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      setTasks(await getAdminTasks(date))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
-    } finally {
-      setLoading(false)
-    }
-  }, [date])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  const doneCount = tasks.filter((t) => t.status === 'completed').length
-
-  return (
-    <div className="stack">
-      <Field label="تاريخ المهام">
-        <input type="date" dir="ltr" value={date} onChange={(e) => setDate(e.target.value || todayStr())} />
-      </Field>
-      {loading ? (
-        <Spinner label="جارٍ تحميل المهام…" />
-      ) : error ? (
-        <ErrorBox message={error} onRetry={() => void load()} />
-      ) : tasks.length === 0 ? (
-        <EmptyState icon="🧽" text="مفيش مهام في التاريخ ده." />
-      ) : (
-        <>
-          <p className="muted">
-            {tasks.length} مهمة — تم إنجاز {doneCount} • متبقي {tasks.length - doneCount}
-          </p>
-          {tasks.map((t) => (
-            <Card key={t.id} className={t.status === 'completed' ? 'done-card' : ''}>
-              <div className="row-between">
-                <strong>
-                  {t.vehicle?.make_model ?? t.make_model ?? 'عربية'} —{' '}
-                  {t.vehicle?.license_plate ?? t.license_plate ?? ''}
-                </strong>
-                <span className={`badge ${t.status === 'completed' ? 'badge-done' : 'badge-pending'}`}>
-                  {t.status === 'completed' ? '✅ تم' : '⏳ معلّقة'}
-                </span>
-              </div>
-              <p className="muted">
-                العميل: {t.customer?.name ?? t.customer_name ?? '—'}
-                {t.cluster_id != null && t.cluster_id !== '' ? ` • مجموعة ${t.cluster_id}` : ''}
-                {t.has_complaint ? ' • ⚠️ عليها شكوى' : ''}
-              </p>
-            </Card>
-          ))}
-        </>
-      )}
-    </div>
-  )
-}
-
-function UsersTab() {
-  const [userId, setUserId] = useState('')
-  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [searchedId, setSearchedId] = useState<number | null>(null)
-
-  async function handleSearch(e: FormEvent) {
-    e.preventDefault()
-    const id = Number(userId)
-    if (!Number.isFinite(id) || id <= 0) {
-      setError('اكتب رقم مستخدم صحيح (ID).')
-      return
-    }
-    setLoading(true)
-    setError('')
-    try {
-      setVehicles(await getUserVehicles(id))
-      setSearchedId(id)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'حصل خطأ غير متوقع.')
-      setVehicles(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <div className="stack">
-      <Card className="note-card">
-        <p className="muted small">
-          عرض فقط — مفيش endpoint في الباك إند بيرجّع قايمة كل المستخدمين لسه، فالبحث هنا برقم
-          المستخدم (ID). لو محتاج قايمة كاملة اطلب من فريق الباك إند{' '}
-          <code dir="ltr">GET /api/admin/users</code>.
-        </p>
-      </Card>
-      <form onSubmit={(e) => void handleSearch(e)} className="stack">
-        <Field label="رقم المستخدم (ID)">
-          <input
-            type="number"
-            min={1}
-            dir="ltr"
-            placeholder="مثال: 1"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-          />
-        </Field>
-        <button className="btn gold" type="submit" disabled={loading}>
-          {loading ? 'جارٍ البحث…' : 'عرض عربيات المستخدم'}
-        </button>
-      </form>
-      {error ? <ErrorBox message={error} /> : null}
-      {vehicles !== null && searchedId !== null ? (
-        vehicles.length === 0 ? (
-          <EmptyState icon="🚗" text={`المستخدم #${searchedId} معندوش عربيات مسجّلة.`} />
+                    <button
+                      type="button"
+                      className="gw-btn gw-btn-gold"
+                      disabled={savingId === c.id}
+                      onClick={() => handleSendReply(c.id)}
+                    >
+                      {savingId === c.id ? 'جاري الحفظ...' : 'حفظ الرد وتحديث الحالة'}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         ) : (
-          vehicles.map((v) => (
-            <Card key={v.id}>
-              <div className="row-between">
-                <strong>
-                  {v.make_model} — {v.license_plate}
-                </strong>
-                <span className="badge">{WASH_TYPE_AR[v.wash_type] ?? v.wash_type}</span>
+          <div className="gw-car-list">
+            {users.map((u) => (
+              <div key={u.id} className="gw-subcard">
+                <div className="gw-row-between">
+                  <strong className="gw-gold-text">
+                    {u.full_name} (<span dir="ltr">{u.phone_number}</span>)
+                  </strong>
+                  <span className="gw-badge">{u.role}</span>
+                </div>
+                <div className="gw-muted">عدد السيارات: {u.vehicles.length}</div>
+                {u.vehicles.map((v) => (
+                  <div key={v.id} className="gw-mini-car">
+                    • {v.make_model} — لوحة {v.license_plate} —{' '}
+                    {v.wash_type === 'dry' ? 'غسيل جاف' : 'غسيل بالمياه'} ({v.weekly_frequency}x)
+                  </div>
+                ))}
               </div>
-              <p className="muted">
-                اللون: {v.color} • {v.weekly_frequency} مرات/أسبوع • الأيام:{' '}
-                {(v.preferred_days ?? []).join('، ')}
-              </p>
-              {v.google_maps_url ? (
-                <a className="btn small outline" href={v.google_maps_url} target="_blank" rel="noreferrer">
-                  📍 موقع الركنة
-                </a>
-              ) : null}
-              {v.location_notes ? <p className="muted small">ملاحظات: {v.location_notes}</p> : null}
-            </Card>
-          ))
-        )
-      ) : null}
+            ))}
+          </div>
+        )}
+      </div>
     </div>
-  )
-}
+  );
+};

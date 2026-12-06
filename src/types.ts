@@ -1,156 +1,162 @@
-/** الأنواع — مطابقة لعقد الباك إند في gold-wash-backend/routes.js */
+export type UserRole = 'customer' | 'admin' | 'worker';
 
-export type Role = 'customer' | 'worker' | 'admin'
+export type WashType = 'dry' | 'water';
 
-export type WashType = 'dry' | 'water'
-
-export type TaskStatus = 'pending' | 'completed'
-
-export type ComplaintStatus = 'open' | 'in_progress' | 'resolved'
+export type ComplaintStatus = 'open' | 'in_progress' | 'resolved';
 
 export interface User {
-  id: number
-  full_name: string
-  phone_number: string
-  role: Role
+  id: number;
+  full_name: string;
+  phone_number: string;
+  role: UserRole;
+  created_at?: string;
+}
+
+export interface VehicleTaskSummary {
+  id: number;
+  task_date: string;
+  status: 'pending' | 'completed';
+  completion_photo_url: string | null;
+  completed_at: string | null;
+}
+
+export interface VehicleComplaintSummary {
+  id: number;
+  complaint_type: string;
+  comment: string;
+  status: ComplaintStatus;
+  admin_response: string | null;
+  created_at: string;
 }
 
 export interface Vehicle {
-  id: number
-  user_id: number
-  make_model: string
-  license_plate: string
-  color: string
-  wash_type: WashType
-  weekly_frequency: number
-  preferred_days: string[]
-  location_latitude: number | null
-  location_longitude: number | null
-  google_maps_url: string | null
-  location_notes: string | null
+  id: number;
+  user_id: number;
+  make_model: string;
+  license_plate: string;
+  color: string;
+  wash_type: WashType;
+  weekly_frequency: number;
+  preferred_days: string[];
+  location_latitude: number;
+  location_longitude: number;
+  google_maps_url: string;
+  location_notes: string | null;
+  created_at?: string;
+  latest_task?: VehicleTaskSummary | null;
+  complaints?: VehicleComplaintSummary[];
 }
 
-/** مهمة في قايمة الغسّال / الأدمن — شكل الرد قد يختلف شوية حسب الـ route،
- *  فكل الحقول اللي مش مضمونة optional والواجهة بتتعامل مع غيابها. */
-export interface WorkerTask {
-  id: number
-  task_date?: string
-  date?: string
-  status: TaskStatus
-  cluster_id?: string | number | null
-  has_complaint?: boolean
-  completion_photo_url?: string | null
-  vehicle_id?: number
-  make_model?: string
-  license_plate?: string
-  color?: string
-  wash_type?: WashType
-  customer_name?: string
-  customer_phone?: string
-  location_notes?: string | null
-  latitude?: number | null
-  longitude?: number | null
-  google_maps_url?: string | null
-  /** لو الـ route رجّع العربية متداخلة */
-  vehicle?: Partial<Vehicle>
-  customer?: { name?: string; phone?: string }
+export interface WorkerTaskItem {
+  task_id: number;
+  vehicle_id: number;
+  task_date: string;
+  status: 'pending' | 'completed';
+  cluster_id: number | null;
+  assigned_worker_id: number | null;
+  has_complaint: boolean;
+  complaint_id: number | null;
+  completion_photo_url: string | null;
+  completed_at: string | null;
+  make_model: string;
+  license_plate: string;
+  color: string;
+  wash_type: WashType;
+  location_latitude: number;
+  location_longitude: number;
+  google_maps_url: string;
+  location_notes: string | null;
+  customer_name: string;
+  customer_phone: string;
 }
 
-export interface ComplaintAlert {
-  has_complaint: boolean
-  complaint_id?: number | null
-  type?: string | null
-  comment?: string | null
-  status?: string | null
-  admin_response?: string | null
-}
-
-export interface TaskDetail {
+export interface WorkerTaskDetail {
   task: {
-    id: number
-    date: string
-    status: TaskStatus
-    cluster_id?: string | number | null
-    completion_photo_url?: string | null
-  }
+    id: number;
+    vehicle_id: number;
+    task_date: string;
+    status: 'pending' | 'completed';
+    cluster_id: number | null;
+    assigned_worker_id: number | null;
+    has_complaint: boolean;
+    complaint_id: number | null;
+    completion_photo_url: string | null;
+    completed_at: string | null;
+  };
   vehicle: {
-    id: number
-    make_model: string
-    license_plate: string
-    color: string
-    wash_type: WashType
-    location: {
-      latitude: number
-      longitude: number
-      google_maps_url: string
-      notes: string | null
-    }
-  }
+    id: number;
+    make_model: string;
+    license_plate: string;
+    color: string;
+    wash_type: WashType;
+    weekly_frequency: number;
+    preferred_days: string[];
+    location_latitude: number;
+    location_longitude: number;
+    google_maps_url: string;
+    location_notes: string | null;
+  };
   customer: {
-    name: string
-    phone: string
-  }
-  complaint_alert: ComplaintAlert
+    id: number;
+    full_name: string;
+    phone_number: string;
+  };
+  google_maps_url: string;
+  complaint_alert:
+    | {
+        has_complaint: true;
+        complaint_id: number | null;
+        complaint_type: string;
+        comment: string;
+        status: ComplaintStatus;
+        admin_response: string | null;
+        created_at: string | null;
+      }
+    | {
+        has_complaint: false;
+      };
 }
 
-export interface Complaint {
-  id: number
-  user_id: number
-  vehicle_id: number
-  daily_task_id?: number | null
-  worker_id?: number | null
-  complaint_type: string
-  comment: string
-  status: ComplaintStatus
-  admin_response?: string | null
-  created_at?: string
+export interface AdminComplaint {
+  id: number;
+  user_id: number;
+  vehicle_id: number;
+  daily_task_id: number | null;
+  worker_id: number | null;
+  complaint_type: string;
+  comment: string;
+  status: ComplaintStatus;
+  admin_response: string | null;
+  created_at: string;
+  customer_name: string;
+  customer_phone: string;
+  make_model: string;
+  license_plate: string;
+  worker_name: string | null;
 }
 
-export interface CreateVehicleInput {
-  user_id: number
-  make_model: string
-  license_plate: string
-  color: string
-  wash_type: WashType
-  weekly_frequency: number
-  preferred_days: string[]
-  latitude: number
-  longitude: number
-  location_notes?: string
+export interface AdminTask {
+  id: number;
+  vehicle_id: number;
+  task_date: string;
+  status: 'pending' | 'completed';
+  cluster_id: number | null;
+  assigned_worker_id: number | null;
+  has_complaint: boolean;
+  complaint_id: number | null;
+  completion_photo_url: string | null;
+  completed_at: string | null;
+  make_model: string;
+  license_plate: string;
+  wash_type: WashType;
+  location_latitude: number;
+  location_longitude: number;
+  google_maps_url: string;
+  customer_name: string;
+  customer_phone: string;
+  worker_name: string | null;
 }
 
-export interface CreateComplaintInput {
-  user_id: number
-  vehicle_id: number
-  daily_task_id?: number | null
-  complaint_type: string
-  comment: string
-}
-
-/** أيام الأسبوع المتاحة للغسيل — الجمعة مستثناة دايماً (الباك إند بيفلترها برضه). */
-export const WEEK_DAYS: { en: string; ar: string }[] = [
-  { en: 'Saturday', ar: 'السبت' },
-  { en: 'Sunday', ar: 'الأحد' },
-  { en: 'Monday', ar: 'الاثنين' },
-  { en: 'Tuesday', ar: 'الثلاثاء' },
-  { en: 'Wednesday', ar: 'الأربعاء' },
-  { en: 'Thursday', ar: 'الخميس' },
-]
-
-export const COMPLAINT_TYPES: { value: string; ar: string }[] = [
-  { value: 'bad_wash', ar: 'غسيل سيئ' },
-  { value: 'damage', ar: 'تلف أو خدش في العربية' },
-  { value: 'late', ar: 'تأخير في الغسيل' },
-  { value: 'other', ar: 'أخرى' },
-]
-
-export const COMPLAINT_STATUS_AR: Record<ComplaintStatus, string> = {
-  open: 'مفتوحة',
-  in_progress: 'قيد المعالجة',
-  resolved: 'تم حلها',
-}
-
-export const WASH_TYPE_AR: Record<WashType, string> = {
-  dry: 'غسيل جاف',
-  water: 'غسيل بالمياه',
+export interface AdminUserWithVehicles extends User {
+  vehicles: Vehicle[];
 }

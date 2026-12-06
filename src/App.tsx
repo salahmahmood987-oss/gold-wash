@@ -1,90 +1,85 @@
-import { useEffect, useState } from 'react'
-import AuthScreen from './screens/AuthScreen'
-import CustomerScreen from './screens/CustomerScreen'
-import WorkerScreen from './screens/WorkerScreen'
-import AdminScreen from './screens/AdminScreen'
-import type { Role, User } from './types'
-import { VERSION } from './version'
+import { useEffect, useState } from 'react';
+import { AdminScreen } from './screens/AdminScreen';
+import { AuthScreen } from './screens/AuthScreen';
+import { CustomerScreen } from './screens/CustomerScreen';
+import { WorkerScreen } from './screens/WorkerScreen';
+import type { User } from './types';
+import './styles.css';
 
-const SESSION_KEY = 'goldwash-session'
+const STORAGE_KEY = 'gold_wash_user';
 
-interface Session {
-  user: User
-  role: Role
-}
-
-function loadSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Session
-    if (!parsed.user?.id || !parsed.role) return null
-    return parsed
-  } catch {
-    return null
-  }
-}
-
-const ROLE_LABEL: Record<Role, string> = {
-  customer: 'عميل',
-  worker: 'غسّال',
-  admin: 'أدمن',
-}
-
-export default function App() {
-  const [session, setSession] = useState<Session | null>(() => loadSession())
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
-    if (session) {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-    } else {
-      localStorage.removeItem(SESSION_KEY)
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as User;
+        if (parsed && parsed.id && parsed.role) {
+          setUser(parsed);
+        }
+      }
+    } catch {
+      window.localStorage.removeItem(STORAGE_KEY);
     }
-  }, [session])
+  }, []);
 
-  function handleLogin(user: User, role: Role) {
-    setSession({ user, role })
-  }
+  const handleAuthenticated = (authenticatedUser: User) => {
+    setUser(authenticatedUser);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(authenticatedUser));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
-  function handleLogout() {
-    setSession(null)
-  }
+  const handleLogout = () => {
+    setUser(null);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="header-brand">
-          <span className="header-logo" aria-hidden="true">
-            G
-          </span>
-          <span className="header-title">Gold Wash</span>
+    <div className="gw-app" dir="rtl">
+      <header className="gw-header">
+        <div>
+          <h1 className="gw-brand">Gold Wash</h1>
+          <p className="gw-subtitle">غسيل سيارات متنقل في مكان ركنتها</p>
+          <p className="gw-muted">الإصدار 1.0.0</p>
         </div>
-        {session ? (
-          <button className="btn small outline" type="button" onClick={handleLogout}>
-            خروج
-          </button>
-        ) : null}
+
+        {user && (
+          <div className="gw-user-bar">
+            <div>
+              <strong>{user.full_name}</strong>
+              <div className="gw-muted">{user.role}</div>
+            </div>
+            <button
+              type="button"
+              className="gw-btn gw-btn-outline gw-btn-small"
+              onClick={handleLogout}
+            >
+              خروج
+            </button>
+          </div>
+        )}
       </header>
 
-      <main className="app-main">
-        {!session ? (
-          <AuthScreen onLogin={handleLogin} />
-        ) : (
-          <>
-            <p className="welcome">
-              أهلاً {session.user.full_name} 👋 — أنت داخل كـ {ROLE_LABEL[session.role]}
-            </p>
-            {session.role === 'customer' ? <CustomerScreen user={session.user} /> : null}
-            {session.role === 'worker' ? <WorkerScreen /> : null}
-            {session.role === 'admin' ? <AdminScreen /> : null}
-          </>
-        )}
-      </main>
-
-      <footer className="app-footer">
-        <span>Gold Wash — غسيل عربيات</span>
-        <span dir="ltr">v{VERSION}</span>
-      </footer>
+      {!user ? (
+        <AuthScreen onAuthenticated={handleAuthenticated} />
+      ) : user.role === 'admin' ? (
+        <AdminScreen />
+      ) : user.role === 'worker' ? (
+        <WorkerScreen user={user} />
+      ) : (
+        <CustomerScreen user={user} />
+      )}
     </div>
-  )
+  );
 }
+
+export default App;

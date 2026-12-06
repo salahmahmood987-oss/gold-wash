@@ -2,277 +2,471 @@ const express = require('express');
 const { Pool } = require('pg');
 
 const router = express.Router();
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
+
+const DEFAULT_DAYS = ['Saturday', 'Monday', 'Wednesday'];
+const VALID_COMPLAINT_STATUSES = ['open', 'in_progress', 'resolved'];
 
 function buildGoogleMapsUrl(lat, lng) {
   return `https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`;
 }
 
-// 1. إنشاء حساب مستخدم جديد (عميل فقط — مفيش إنشاء أدمن من الـ API؛
-// الأدمن بيتزرع من قاعدة البيانات بس، شوف schema.sql)
-router.post('/users', async (req, res) => {
-  const { full_name, phone_number } = req.body;
-
-  if (!full_name || !phone_number) {
-    return res.status(400).json({ error: 'الاسم ورقم الهاتف مطلوبان.' });
+function sanitizePreferredDays(inputDays) {
+  if (!Array.isArray(inputDays)) {
+    return DEFAULT_DAYS;
   }
+  const filtered = inputDays
+    .map((d) => String(d).trim())
+    .filter((d) => d.length > 0 && d.toLowerCase() !== 'friday');
+  return filtered.length > 0 ? filtered : DEFAULT_DAYS;
+}
 
-  // أي role جاي من الطلب بيتجاهل تماماً — المستخدم الجديد 'customer' دايماً
-  const userRole = 'customer';
+function getCairoTodayDateString() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
 
+// 1. POST /api/users — create or update by phone (never allow role=admin from client)
+router.post('/users', async (req, res) => {
   try {
+    const fullName = typeof req.body.full_name === 'string' ? req.body.full_name.trim() : '';
+    const phoneNumber = typeof req.body.phone_number === 'string' ? req.body.phone_number.trim() : '';
+    const requestedRole = req.body.role;
+
+    if (!fullName || !phoneNumber) {
+      return res.status(400).json({ error: 'الاسم الكامل ورقم الهاتف مطلوبان.' });
+    }
+
+    const safeRole = requestedRole === 'worker' ? 'worker' : 'customer';
+
     const result = await pool.query(
       `INSERT INTO users (full_name, phone_number, role)
        VALUES ($1, $2, $3)
-       ON CONFLICT (phone_number) DO UPDATE SET full_name = EXCLUDED.full_name
-       RETURNING id, full_name, phone_number, role`,
-      [full_name, phone_number, userRole]
+       ON CONFLICT (phone_number)
+       DO UPDATE SET full_name = EXCLUDED.full_name
+       RETURNING id, full_name, phone_number, role, created_at`,
+      [fullName, phoneNumber, safeRole]
     );
 
     return res.status(201).json({
-      message: 'تم تسجيل المستخدم بنجاح.',
       user: result.rows[0],
     });
   } catch (err) {
-    console.error('خطأ في إنتاج المستخدم:', err);
-    return res.status(500).json({ error: 'حدث خطأ في قاعدة البيانات.' });
+    console.error('Error in POST /api/users:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء حفظ بيانات المستخدم.' });
   }
 });
 
-// 2. إضافة سيارة جديدة للعميل (دعم تعدد السيارات)
-router.post('/vehicles', async (req, res) => {
-  const {
-    user_id,
-    make_model,
-    license_plate,
-    color,
-    wash_type,
-    weekly_frequency,
-    preferred_days,
-    latitude,
-    longitude,
-    location_notes,
-  } = req.body;
-
-  if (!user_id || !make_model || !license_plate || !latitude || !longitude) {
-    return res.status(400).json({
-      error: 'بيانات السيارة الأساسية مطلوبة (user_id, make_model, license_plate, latitude, longitude).',
-    });
-  }
-
-  // فلترة الجمعة وحماية الأيام المفضلة
-  const validDays = Array.isArray(preferred_days)
-    ? preferred_days.filter((d) => d !== 'Friday')
-    : ['Saturday', 'Monday', 'Wednesday'];
-
-  const googleMapsUrl = buildGoogleMapsUrl(latitude, longitude);
-
+// 2. POST /api/auth/login — return user if exists else 404
+router.post('/auth/login', async (req, res) => {
   try {
+    const phoneNumber = typeof req.body.phone_number === 'string' ? req.body.phone_number.trim() : '';
+
+    if (!phoneNumber) {
+      return res.status(400).json({ error: 'رقم الهاتف مطلوب لتسجيل الدخول.' });
+    }
+
     const result = await pool.query(
-      `INSERT INTO vehicles 
-        (user_id, make_model, license_plate, color, wash_type, weekly_frequency, preferred_days, location, location_latitude, location_longitude, google_maps_url, location_notes)
-       VALUES 
-        ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($9, $8), 4326), $8, $9, $10, $11)
-       RETURNING *`,
+      `SELECT id, full_name, phone_number, role, created_at
+       FROM users
+       WHERE phone_number = $1
+       LIMIT 1`,
+      [phoneNumber]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'رقم الهاتف غير مسجل في النظام.' });
+    }
+
+    return res.json({
+      user: result.rows[0],
+    });
+  } catch (err) {
+    console.error('Error in POST /api/auth/login:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء تسجيل الدخول.' });
+  }
+});
+
+// 3. POST /api/vehicles — add car, filter 'Friday', store PostGIS point & google_maps_url
+router.post('/vehicles', async (req, res) => {
+  try {
+    const userId = Number(req.body.user_id);
+    const makeModel = typeof req.body.make_model === 'string' ? req.body.make_model.trim() : '';
+    const licensePlate = typeof req.body.license_plate === 'string' ? req.body.license_plate.trim() : '';
+    const color = typeof req.body.color === 'string' && req.body.color.trim() ? req.body.color.trim() : 'أسود';
+    const washType = req.body.wash_type === 'water' ? 'water' : 'dry';
+    const weeklyFrequency =
+      Number.isInteger(Number(req.body.weekly_frequency)) && Number(req.body.weekly_frequency) >= 1
+        ? Number(req.body.weekly_frequency)
+        : 2;
+    const preferredDays = sanitizePreferredDays(req.body.preferred_days);
+    const latitude = Number(req.body.latitude);
+    const longitude = Number(req.body.longitude);
+    const locationNotes =
+      typeof req.body.location_notes === 'string' && req.body.location_notes.trim()
+        ? req.body.location_notes.trim()
+        : null;
+
+    if (!Number.isInteger(userId) || userId <= 0 || !makeModel || !licensePlate) {
+      return res.status(400).json({ error: 'بيانات المستخدم ونوع السيارة ورقم اللوحة مطلوبة.' });
+    }
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      return res.status(400).json({ error: 'إحداثيات الموقع الجغرافي (خط العرض والطول) غير صحيحة.' });
+    }
+
+    const userCheck = await pool.query('SELECT id FROM users WHERE id = $1', [userId]);
+    if (userCheck.rowCount === 0) {
+      return res.status(404).json({ error: 'المستخدم غير موجود.' });
+    }
+
+    const googleMapsUrl = buildGoogleMapsUrl(latitude, longitude);
+
+    const insertRes = await pool.query(
+      `INSERT INTO vehicles (
+          user_id,
+          make_model,
+          license_plate,
+          color,
+          wash_type,
+          weekly_frequency,
+          preferred_days,
+          location,
+          location_latitude,
+          location_longitude,
+          google_maps_url,
+          location_notes
+        )
+       VALUES (
+          $1,
+          $2,
+          $3,
+          $4,
+          $5,
+          $6,
+          $7,
+          ST_SetSRID(ST_MakePoint($8, $9), 4326),
+          $9,
+          $8,
+          $10,
+          $11
+        )
+       RETURNING
+          id,
+          user_id,
+          make_model,
+          license_plate,
+          color,
+          wash_type,
+          weekly_frequency,
+          preferred_days,
+          location_latitude,
+          location_longitude,
+          google_maps_url,
+          location_notes,
+          created_at`,
       [
-        user_id,
-        make_model,
-        license_plate,
-        color || 'أسود',
-        wash_type || 'dry',
-        weekly_frequency || 2,
-        validDays,
-        latitude,
+        userId,
+        makeModel,
+        licensePlate,
+        color,
+        washType,
+        weeklyFrequency,
+        preferredDays,
         longitude,
+        latitude,
         googleMapsUrl,
-        location_notes || null,
+        locationNotes,
       ]
     );
 
     return res.status(201).json({
-      message: 'تمت إضافة السيارة بنجاح.',
-      vehicle: result.rows[0],
+      vehicle: insertRes.rows[0],
     });
   } catch (err) {
-    console.error('خطأ في إضافة السيارة:', err);
-    return res.status(500).json({ error: 'تعذر إضافة السيارة.' });
+    console.error('Error in POST /api/vehicles:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء إضافة السيارة.' });
   }
 });
 
-// 3. تحديث موقع ركنة السيارة (GPS)
+// 4. PUT /api/vehicles/:id/location
 router.put('/vehicles/:id/location', async (req, res) => {
-  const vehicleId = Number(req.params.id);
-  const { latitude, longitude, location_notes } = req.body;
-
-  if (isNaN(vehicleId) || latitude === undefined || longitude === undefined) {
-    return res.status(400).json({ error: 'معطيات الموقع غير صحيحة.' });
-  }
-
-  const googleMapsUrl = buildGoogleMapsUrl(latitude, longitude);
-
   try {
-    const result = await pool.query(
+    const vehicleId = Number(req.params.id);
+    const latitude = Number(req.body.latitude);
+    const longitude = Number(req.body.longitude);
+    const hasNotes = Object.prototype.hasOwnProperty.call(req.body, 'location_notes');
+    const locationNotes =
+      hasNotes && typeof req.body.location_notes === 'string'
+        ? req.body.location_notes.trim() || null
+        : undefined;
+
+    if (!Number.isInteger(vehicleId) || vehicleId <= 0) {
+      return res.status(400).json({ error: 'رقم السيارة غير صحيح.' });
+    }
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      return res.status(400).json({ error: 'إحداثيات الموقع الجغرافي غير صحيحة.' });
+    }
+
+    const googleMapsUrl = buildGoogleMapsUrl(latitude, longitude);
+
+    const updateRes = await pool.query(
       `UPDATE vehicles
-       SET location_latitude = $1,
-           location_longitude = $2,
-           location = ST_SetSRID(ST_MakePoint($2, $1), 4326),
+       SET location = ST_SetSRID(ST_MakePoint($1, $2), 4326),
+           location_latitude = $2,
+           location_longitude = $1,
            google_maps_url = $3,
-           location_notes = COALESCE($4, location_notes)
-       WHERE id = $5
-       RETURNING *`,
-      [latitude, longitude, googleMapsUrl, location_notes || null, vehicleId]
+           location_notes = CASE WHEN $4::boolean THEN $5 ELSE location_notes END
+       WHERE id = $6
+       RETURNING
+          id,
+          user_id,
+          make_model,
+          license_plate,
+          color,
+          wash_type,
+          weekly_frequency,
+          preferred_days,
+          location_latitude,
+          location_longitude,
+          google_maps_url,
+          location_notes,
+          created_at`,
+      [longitude, latitude, googleMapsUrl, hasNotes, locationNotes ?? null, vehicleId]
     );
 
-    if (result.rowCount === 0) {
+    if (updateRes.rowCount === 0) {
       return res.status(404).json({ error: 'السيارة غير موجودة.' });
     }
 
     return res.json({
-      message: 'تم حفظ موقع السيارة بنجاح.',
-      vehicle: result.rows[0],
+      vehicle: updateRes.rows[0],
     });
   } catch (err) {
-    console.error('خطأ في تحديث موقع السيارة:', err);
-    return res.status(500).json({ error: 'حدث خطأ في السيرفر.' });
+    console.error('Error in PUT /api/vehicles/:id/location:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء تحديث موقع السيارة.' });
   }
 });
 
-// 4. تقديم شكوى من العميل
-router.post('/complaints', async (req, res) => {
-  const { user_id, vehicle_id, daily_task_id, complaint_type, comment } = req.body;
-
-  if (!user_id || !vehicle_id || !comment) {
-    return res.status(400).json({ error: 'بيانات الشكوى غير مكتملة.' });
-  }
-
-  const client = await pool.connect();
+// 5. GET /api/users/:id/vehicles — customer's cars + latest wash status + complaints
+router.get('/users/:id/vehicles', async (req, res) => {
   try {
-    await client.query('BEGIN');
-
-    const taskRes = await client.query(
-      `SELECT id, assigned_worker_id
-       FROM daily_tasks
-       WHERE ($1::int IS NOT NULL AND id = $1) OR vehicle_id = $2
-       ORDER BY task_date DESC, id DESC
-       LIMIT 1`,
-      [daily_task_id || null, vehicle_id]
-    );
-
-    const task = taskRes.rows[0] || null;
-
-    const complaintRes = await client.query(
-      `INSERT INTO complaints
-        (user_id, vehicle_id, daily_task_id, worker_id, complaint_type, comment, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'open')
-       RETURNING *`,
-      [
-        user_id,
-        vehicle_id,
-        task ? task.id : null,
-        task ? task.assigned_worker_id : null,
-        complaint_type || 'bad_wash',
-        comment,
-      ]
-    );
-
-    const complaint = complaintRes.rows[0];
-
-    if (task) {
-      await client.query(
-        `UPDATE daily_tasks
-         SET has_complaint = TRUE,
-             complaint_id = $1
-         WHERE id = $2`,
-        [complaint.id, task.id]
-      );
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'رقم المستخدم غير صحيح.' });
     }
 
-    await client.query('COMMIT');
-    return res.status(201).json({
-      message: 'تم تسجيل الشكوى وتنبيه العامل بها.',
-      complaint,
-    });
-  } catch (err) {
-    await client.query('ROLLBACK');
-    console.error('خطأ في تسجيل الشكوى:', err);
-    return res.status(500).json({ error: 'فشل حفظ الشكوى.' });
-  } finally {
-    client.release();
-  }
-});
-
-// 5. رد الإدارة وتحديث الشكوى
-router.patch('/complaints/:id/respond', async (req, res) => {
-  const complaintId = Number(req.params.id);
-  const { admin_response, status } = req.body;
-
-  if (isNaN(complaintId) || !admin_response) {
-    return res.status(400).json({ error: 'معرف الشكوى والرد مطلوبة.' });
-  }
-
-  const nextStatus = ['open', 'in_progress', 'resolved'].includes(status) ? status : 'resolved';
-
-  try {
-    const result = await pool.query(
-      `UPDATE complaints
-       SET admin_response = $1,
-           status = $2
-       WHERE id = $3
-       RETURNING *`,
-      [admin_response, nextStatus, complaintId]
+    const vehiclesRes = await pool.query(
+      `SELECT
+          v.id,
+          v.user_id,
+          v.make_model,
+          v.license_plate,
+          v.color,
+          v.wash_type,
+          v.weekly_frequency,
+          v.preferred_days,
+          v.location_latitude,
+          v.location_longitude,
+          v.google_maps_url,
+          v.location_notes,
+          v.created_at,
+          (
+            SELECT json_build_object(
+              'id', dt.id,
+              'task_date', dt.task_date,
+              'status', dt.status,
+              'completion_photo_url', dt.completion_photo_url,
+              'completed_at', dt.completed_at
+            )
+            FROM daily_tasks dt
+            WHERE dt.vehicle_id = v.id
+            ORDER BY dt.task_date DESC, dt.id DESC
+            LIMIT 1
+          ) AS latest_task,
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', c.id,
+                  'complaint_type', c.complaint_type,
+                  'comment', c.comment,
+                  'status', c.status,
+                  'admin_response', c.admin_response,
+                  'created_at', c.created_at
+                )
+                ORDER BY c.created_at DESC
+              )
+              FROM complaints c
+              WHERE c.vehicle_id = v.id
+            ),
+            '[]'::json
+          ) AS complaints
+       FROM vehicles v
+       WHERE v.user_id = $1
+       ORDER BY v.id DESC`,
+      [userId]
     );
-
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: 'الشكوى غير موجودة.' });
-    }
 
     return res.json({
-      message: 'تم إرسال الرد للعميل بنجاح.',
-      complaint: result.rows[0],
+      vehicles: vehiclesRes.rows,
     });
   } catch (err) {
-    console.error('خطأ في الرد على الشكوى:', err);
-    return res.status(500).json({ error: 'حدث خطأ في قاعدة البيانات.' });
+    console.error('Error in GET /api/users/:id/vehicles:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء جلب سيارات العميل.' });
   }
 });
 
-// 6. تفاصيل الغسلة للعامل + تنبيه الشكوى واللوكيشن
-router.get('/worker/tasks/:taskId', async (req, res) => {
-  const taskId = Number(req.params.taskId);
-  if (isNaN(taskId)) return res.status(400).json({ error: 'رقم المهمة غير صحيح.' });
-
+// 6. GET /api/worker/tasks?date=YYYY-MM-DD — worker's tasks for the day, ordered by cluster
+router.get('/worker/tasks', async (req, res) => {
   try {
-    const result = await pool.query(
+    const dateParam = typeof req.query.date === 'string' && req.query.date.trim()
+      ? req.query.date.trim()
+      : getCairoTodayDateString();
+
+    const workerIdParam = req.query.worker_id ? Number(req.query.worker_id) : null;
+
+    const params = [dateParam];
+    let workerFilterSql = '';
+
+    if (workerIdParam && Number.isInteger(workerIdParam) && workerIdParam > 0) {
+      params.push(workerIdParam);
+      workerFilterSql = ` AND (dt.assigned_worker_id = $2 OR dt.assigned_worker_id IS NULL)`;
+    }
+
+    const tasksRes = await pool.query(
       `SELECT
-          dt.id AS task_id, dt.task_date, dt.status, dt.cluster_id, dt.has_complaint, dt.completion_photo_url,
-          v.id AS vehicle_id, v.make_model, v.license_plate, v.color, v.wash_type, v.location_notes,
-          COALESCE(v.location_latitude, ST_Y(v.location::geometry)) AS latitude,
-          COALESCE(v.location_longitude, ST_X(v.location::geometry)) AS longitude,
+          dt.id AS task_id,
+          dt.vehicle_id,
+          dt.task_date,
+          dt.status,
+          dt.cluster_id,
+          dt.assigned_worker_id,
+          dt.has_complaint,
+          dt.complaint_id,
+          dt.completion_photo_url,
+          dt.completed_at,
+          v.make_model,
+          v.license_plate,
+          v.color,
+          v.wash_type,
+          v.location_latitude,
+          v.location_longitude,
           v.google_maps_url,
-          u.full_name AS customer_name, u.phone_number AS customer_phone,
-          c.id AS complaint_id, c.complaint_type, c.comment AS complaint_comment, c.status AS complaint_status, c.admin_response
+          v.location_notes,
+          u.full_name AS customer_name,
+          u.phone_number AS customer_phone
+       FROM daily_tasks dt
+       JOIN vehicles v ON v.id = dt.vehicle_id
+       JOIN users u ON u.id = v.user_id
+       WHERE dt.task_date = $1::date
+       ${workerFilterSql}
+       ORDER BY dt.cluster_id ASC NULLS LAST, dt.id ASC`,
+      params
+    );
+
+    return res.json({
+      date: dateParam,
+      tasks: tasksRes.rows,
+    });
+  } catch (err) {
+    console.error('Error in GET /api/worker/tasks:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء جلب مهام اليوم.' });
+  }
+});
+
+// 7. GET /api/worker/tasks/:taskId — full details + location + google_maps_url + complaint alert
+router.get('/worker/tasks/:taskId', async (req, res) => {
+  try {
+    const taskId = Number(req.params.taskId);
+    if (!Number.isInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({ error: 'رقم المهمة غير صحيح.' });
+    }
+
+    const taskRes = await pool.query(
+      `SELECT
+          dt.id AS task_id,
+          dt.vehicle_id,
+          dt.task_date,
+          dt.status,
+          dt.cluster_id,
+          dt.assigned_worker_id,
+          dt.has_complaint,
+          dt.complaint_id,
+          dt.completion_photo_url,
+          dt.completed_at,
+          v.make_model,
+          v.license_plate,
+          v.color,
+          v.wash_type,
+          v.weekly_frequency,
+          v.preferred_days,
+          v.location_latitude,
+          v.location_longitude,
+          v.google_maps_url,
+          v.location_notes,
+          u.id AS customer_id,
+          u.full_name AS customer_name,
+          u.phone_number AS customer_phone,
+          c.id AS active_complaint_id,
+          c.complaint_type,
+          c.comment AS complaint_comment,
+          c.status AS complaint_status,
+          c.admin_response,
+          c.created_at AS complaint_created_at
        FROM daily_tasks dt
        JOIN vehicles v ON v.id = dt.vehicle_id
        JOIN users u ON u.id = v.user_id
        LEFT JOIN complaints c ON c.id = dt.complaint_id
-       WHERE dt.id = $1`,
+       WHERE dt.id = $1
+       LIMIT 1`,
       [taskId]
     );
 
-    if (result.rowCount === 0) {
+    if (taskRes.rowCount === 0) {
       return res.status(404).json({ error: 'المهمة غير موجودة.' });
     }
 
-    const row = result.rows[0];
+    const row = taskRes.rows[0];
+    const lat = Number(row.location_latitude);
+    const lng = Number(row.location_longitude);
+    const mapsUrl = row.google_maps_url || buildGoogleMapsUrl(lat, lng);
+
+    const complaintAlert =
+      row.has_complaint || row.active_complaint_id
+        ? {
+            has_complaint: true,
+            complaint_id: row.active_complaint_id || row.complaint_id,
+            complaint_type: row.complaint_type || 'bad_wash',
+            comment: row.complaint_comment || '',
+            status: row.complaint_status || 'open',
+            admin_response: row.admin_response || null,
+            created_at: row.complaint_created_at || null,
+          }
+        : {
+            has_complaint: false,
+          };
+
     return res.json({
       task: {
         id: row.task_id,
-        date: row.task_date,
+        vehicle_id: row.vehicle_id,
+        task_date: row.task_date,
         status: row.status,
         cluster_id: row.cluster_id,
+        assigned_worker_id: row.assigned_worker_id,
+        has_complaint: row.has_complaint,
+        complaint_id: row.complaint_id,
         completion_photo_url: row.completion_photo_url,
+        completed_at: row.completed_at,
       },
       vehicle: {
         id: row.vehicle_id,
@@ -280,293 +474,318 @@ router.get('/worker/tasks/:taskId', async (req, res) => {
         license_plate: row.license_plate,
         color: row.color,
         wash_type: row.wash_type,
-        location: {
-          latitude: Number(row.latitude),
-          longitude: Number(row.longitude),
-          google_maps_url: row.google_maps_url || buildGoogleMapsUrl(row.latitude, row.longitude),
-          notes: row.location_notes,
-        },
+        weekly_frequency: row.weekly_frequency,
+        preferred_days: row.preferred_days,
+        location_latitude: lat,
+        location_longitude: lng,
+        google_maps_url: mapsUrl,
+        location_notes: row.location_notes,
       },
       customer: {
-        name: row.customer_name,
-        phone: row.customer_phone,
+        id: row.customer_id,
+        full_name: row.customer_name,
+        phone_number: row.customer_phone,
       },
-      complaint_alert: row.has_complaint || row.complaint_id
-        ? {
-            has_complaint: true,
-            complaint_id: row.complaint_id,
-            type: row.complaint_type,
-            comment: row.complaint_comment,
-            status: row.complaint_status,
-            admin_response: row.admin_response,
-          }
-        : { has_complaint: false },
+      google_maps_url: mapsUrl,
+      complaint_alert: complaintAlert,
     });
   } catch (err) {
-    console.error('خطأ في جلب بيانات المهمة:', err);
-    return res.status(500).json({ error: 'خطأ في السيرفر.' });
+    console.error('Error in GET /api/worker/tasks/:taskId:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء جلب تفاصيل المهمة.' });
   }
 });
 
-// 7. إتمام المهمة ورفع الصورة (إشعار مصوّر للعميل)
+// 8. POST /api/worker/tasks/:taskId/complete
 router.post('/worker/tasks/:taskId/complete', async (req, res) => {
-  const taskId = Number(req.params.taskId);
-  const { completion_photo_url } = req.body;
-
-  if (isNaN(taskId) || !completion_photo_url) {
-    return res.status(400).json({ error: 'رقم المهمة وصورة إتمام الغسيل مطلوبان.' });
-  }
-
   try {
-    const result = await pool.query(
+    const taskId = Number(req.params.taskId);
+    const completionPhotoUrl =
+      typeof req.body.completion_photo_url === 'string' ? req.body.completion_photo_url.trim() : '';
+
+    if (!Number.isInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({ error: 'رقم المهمة غير صحيح.' });
+    }
+
+    if (!completionPhotoUrl) {
+      return res.status(400).json({ error: 'صورة إتمام الغسيل مطلوبة.' });
+    }
+
+    const updateRes = await pool.query(
       `UPDATE daily_tasks
        SET status = 'completed',
            completion_photo_url = $1,
-           completed_at = CURRENT_TIMESTAMP
+           completed_at = NOW()
        WHERE id = $2
-       RETURNING *`,
-      [completion_photo_url, taskId]
+       RETURNING id, vehicle_id, task_date, status, cluster_id, assigned_worker_id, completion_photo_url, completed_at`,
+      [completionPhotoUrl, taskId]
     );
 
-    if (result.rowCount === 0) {
+    if (updateRes.rowCount === 0) {
       return res.status(404).json({ error: 'المهمة غير موجودة.' });
     }
 
     return res.json({
-      message: 'تم تسجيل إتمام الغسلة وإرسال الصورة للعميل بنجاح.',
-      customer_notification: {
-        type: 'WASH_COMPLETED',
-        vehicle_id: result.rows[0].vehicle_id,
-        photo_url: result.rows[0].completion_photo_url,
-      },
+      task: updateRes.rows[0],
     });
   } catch (err) {
-    console.error('خطأ في إتمام المهمة:', err);
-    return res.status(500).json({ error: 'حدث خطأ في السيرفر.' });
+    console.error('Error in POST /api/worker/tasks/:taskId/complete:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء إتمام الغسلة.' });
   }
 });
 
-// --- أدوات مساعدة للـ endpoints الجديدة ---
-
-// تحقق من صيغة التاريخ YYYY-MM-DD وأنه تاريخ حقيقي
-function isValidDateString(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
-}
-
-// توحيد شكل المهمة في قوائم المهام (عامل / أدمن) زي تفاصيل المهمة في (6)
-function mapTaskRow(row) {
-  const task = {
-    id: row.task_id,
-    date: row.task_date,
-    status: row.status,
-    cluster_id: row.cluster_id,
-    assigned_worker_id: row.assigned_worker_id,
-    has_complaint: row.has_complaint,
-    completion_photo_url: row.completion_photo_url,
-    completed_at: row.completed_at,
-    vehicle: {
-      id: row.vehicle_id,
-      make_model: row.make_model,
-      license_plate: row.license_plate,
-      color: row.color,
-      wash_type: row.wash_type,
-      location: {
-        latitude: row.latitude === null || row.latitude === undefined ? null : Number(row.latitude),
-        longitude: row.longitude === null || row.longitude === undefined ? null : Number(row.longitude),
-        google_maps_url: row.google_maps_url,
-        notes: row.location_notes,
-      },
-    },
-    customer: {
-      id: row.customer_id,
-      name: row.customer_name,
-      phone: row.customer_phone,
-    },
-  };
-  // اسم العامل المكلّف — موجود في قايمة الأدمن بس
-  if (row.worker_name !== undefined) {
-    task.worker = row.assigned_worker_id
-      ? { id: row.assigned_worker_id, name: row.worker_name }
-      : null;
-  }
-  return task;
-}
-
-const TASK_LIST_SELECT = `
-  SELECT
-    dt.id AS task_id, dt.task_date, dt.status, dt.cluster_id,
-    dt.assigned_worker_id, dt.has_complaint, dt.completion_photo_url, dt.completed_at,
-    v.id AS vehicle_id, v.make_model, v.license_plate, v.color, v.wash_type, v.location_notes,
-    COALESCE(v.location_latitude, ST_Y(v.location::geometry)) AS latitude,
-    COALESCE(v.location_longitude, ST_X(v.location::geometry)) AS longitude,
-    v.google_maps_url,
-    u.id AS customer_id, u.full_name AS customer_name, u.phone_number AS customer_phone
-  FROM daily_tasks dt
-  JOIN vehicles v ON v.id = dt.vehicle_id
-  JOIN users u ON u.id = v.user_id
-  WHERE dt.task_date = COALESCE($1::date, CURRENT_DATE)
-  ORDER BY dt.cluster_id ASC NULLS LAST, dt.id ASC
-`;
-
-// 8. تسجيل الدخول برقم الهاتف (من غير كلمة سر / توكن — شوف الملاحظة في التقرير)
-router.post('/auth/login', async (req, res) => {
-  const { phone_number } = req.body;
-
-  if (!phone_number) {
-    return res.status(400).json({ error: 'رقم الهاتف مطلوب.' });
-  }
-
+// 9. POST /api/complaints — in a transaction: find task, insert complaint status=open, set daily_tasks.has_complaint=true & complaint_id
+router.post('/complaints', async (req, res) => {
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
-      `SELECT id, full_name, phone_number, role, created_at
-       FROM users
-       WHERE phone_number = $1`,
-      [phone_number]
-    );
+    const userId = Number(req.body.user_id);
+    const vehicleId = Number(req.body.vehicle_id);
+    const providedTaskId = req.body.daily_task_id ? Number(req.body.daily_task_id) : null;
+    const complaintType =
+      typeof req.body.complaint_type === 'string' && req.body.complaint_type.trim()
+        ? req.body.complaint_type.trim()
+        : 'bad_wash';
+    const comment = typeof req.body.comment === 'string' ? req.body.comment.trim() : '';
 
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: 'لا يوجد حساب مرتبط برقم الهاتف هذا.' });
+    if (!Number.isInteger(userId) || userId <= 0 || !Number.isInteger(vehicleId) || vehicleId <= 0) {
+      client.release();
+      return res.status(400).json({ error: 'رقم المستخدم ورقم السيارة مطلوبان.' });
     }
 
-    return res.json({
-      message: 'تم تسجيل الدخول بنجاح.',
-      user: result.rows[0],
+    if (!comment) {
+      client.release();
+      return res.status(400).json({ error: 'تفاصيل الشكوى مطلوبة.' });
+    }
+
+    await client.query('BEGIN');
+
+    let taskRow = null;
+    if (providedTaskId && Number.isInteger(providedTaskId) && providedTaskId > 0) {
+      const byIdRes = await client.query(
+        `SELECT id, assigned_worker_id
+         FROM daily_tasks
+         WHERE id = $1 AND vehicle_id = $2
+         LIMIT 1`,
+        [providedTaskId, vehicleId]
+      );
+      taskRow = byIdRes.rows[0] || null;
+    }
+
+    if (!taskRow) {
+      const latestTaskRes = await client.query(
+        `SELECT id, assigned_worker_id
+         FROM daily_tasks
+         WHERE vehicle_id = $1
+         ORDER BY task_date DESC, id DESC
+         LIMIT 1`,
+        [vehicleId]
+      );
+      taskRow = latestTaskRes.rows[0] || null;
+    }
+
+    const taskId = taskRow ? taskRow.id : null;
+    const workerId = taskRow ? taskRow.assigned_worker_id : null;
+
+    const complaintRes = await client.query(
+      `INSERT INTO complaints (
+          user_id,
+          vehicle_id,
+          daily_task_id,
+          worker_id,
+          complaint_type,
+          comment,
+          status
+        )
+       VALUES ($1, $2, $3, $4, $5, $6, 'open')
+       RETURNING id, user_id, vehicle_id, daily_task_id, worker_id, complaint_type, comment, status, admin_response, created_at`,
+      [userId, vehicleId, taskId, workerId, complaintType, comment]
+    );
+
+    const createdComplaint = complaintRes.rows[0];
+
+    if (taskId) {
+      await client.query(
+        `UPDATE daily_tasks
+         SET has_complaint = TRUE,
+             complaint_id = $1
+         WHERE id = $2`,
+        [createdComplaint.id, taskId]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    return res.status(201).json({
+      complaint: createdComplaint,
     });
   } catch (err) {
-    console.error('خطأ في تسجيل الدخول:', err);
-    return res.status(500).json({ error: 'حدث خطأ في قاعدة البيانات.' });
+    await client.query('ROLLBACK');
+    console.error('Error in POST /api/complaints:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء تسجيل الشكوى.' });
+  } finally {
+    client.release();
   }
 });
 
-// 9. قايمة مهام يوم للعامل (?date=YYYY-MM-DD — الافتراضي تاريخ النهاردة)
-router.get('/worker/tasks', async (req, res) => {
-  const { date } = req.query;
-
-  if (date && !isValidDateString(date)) {
-    return res.status(400).json({ error: 'صيغة التاريخ غير صحيحة، استخدم YYYY-MM-DD.' });
-  }
-
-  try {
-    const result = await pool.query(TASK_LIST_SELECT, [date || null]);
-    return res.json({
-      date: date || (result.rows[0] ? result.rows[0].task_date : null),
-      tasks: result.rows.map(mapTaskRow),
-    });
-  } catch (err) {
-    console.error('خطأ في جلب مهام العامل:', err);
-    return res.status(500).json({ error: 'خطأ في السيرفر.' });
-  }
-});
-
-// 10. كل الشكاوى للأدمن — من الأحدث للأقدم، مع اسم العميل وبيانات العربية
+// 10a. GET /api/admin/complaints
 router.get('/admin/complaints', async (req, res) => {
   try {
-    const result = await pool.query(
+    const complaintsRes = await pool.query(
       `SELECT
-          c.id, c.user_id, c.vehicle_id, c.daily_task_id, c.worker_id,
-          c.complaint_type, c.comment, c.status, c.admin_response, c.created_at,
-          u.full_name AS customer_name, u.phone_number AS customer_phone,
-          v.make_model, v.license_plate, v.color, v.wash_type
+          c.id,
+          c.user_id,
+          c.vehicle_id,
+          c.daily_task_id,
+          c.worker_id,
+          c.complaint_type,
+          c.comment,
+          c.status,
+          c.admin_response,
+          c.created_at,
+          u.full_name AS customer_name,
+          u.phone_number AS customer_phone,
+          v.make_model,
+          v.license_plate,
+          w.full_name AS worker_name
        FROM complaints c
        JOIN users u ON u.id = c.user_id
        JOIN vehicles v ON v.id = c.vehicle_id
+       LEFT JOIN users w ON w.id = c.worker_id
        ORDER BY c.created_at DESC, c.id DESC`
     );
 
-    const complaints = result.rows.map((row) => ({
-      id: row.id,
-      user_id: row.user_id,
-      vehicle_id: row.vehicle_id,
-      daily_task_id: row.daily_task_id,
-      worker_id: row.worker_id,
-      complaint_type: row.complaint_type,
-      comment: row.comment,
-      status: row.status,
-      admin_response: row.admin_response,
-      created_at: row.created_at,
-      customer: {
-        name: row.customer_name,
-        phone: row.customer_phone,
-      },
-      vehicle: {
-        make_model: row.make_model,
-        license_plate: row.license_plate,
-        color: row.color,
-        wash_type: row.wash_type,
-      },
-    }));
-
-    return res.json({ complaints });
+    return res.json({
+      complaints: complaintsRes.rows,
+    });
   } catch (err) {
-    console.error('خطأ في جلب الشكاوى:', err);
-    return res.status(500).json({ error: 'خطأ في السيرفر.' });
+    console.error('Error in GET /api/admin/complaints:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء جلب الشكاوى.' });
   }
 });
 
-// 11. قايمة مهام يوم للأدمن (?date=YYYY-MM-DD — الافتراضي تاريخ النهاردة)
+// 10b. GET /api/admin/tasks
 router.get('/admin/tasks', async (req, res) => {
-  const { date } = req.query;
-
-  if (date && !isValidDateString(date)) {
-    return res.status(400).json({ error: 'صيغة التاريخ غير صحيحة، استخدم YYYY-MM-DD.' });
-  }
-
   try {
-    const result = await pool.query(
+    const tasksRes = await pool.query(
       `SELECT
-          dt.id AS task_id, dt.task_date, dt.status, dt.cluster_id,
-          dt.assigned_worker_id, dt.has_complaint, dt.completion_photo_url, dt.completed_at,
-          v.id AS vehicle_id, v.make_model, v.license_plate, v.color, v.wash_type, v.location_notes,
-          COALESCE(v.location_latitude, ST_Y(v.location::geometry)) AS latitude,
-          COALESCE(v.location_longitude, ST_X(v.location::geometry)) AS longitude,
+          dt.id,
+          dt.vehicle_id,
+          dt.task_date,
+          dt.status,
+          dt.cluster_id,
+          dt.assigned_worker_id,
+          dt.has_complaint,
+          dt.complaint_id,
+          dt.completion_photo_url,
+          dt.completed_at,
+          v.make_model,
+          v.license_plate,
+          v.wash_type,
+          v.location_latitude,
+          v.location_longitude,
           v.google_maps_url,
-          u.id AS customer_id, u.full_name AS customer_name, u.phone_number AS customer_phone,
+          u.full_name AS customer_name,
+          u.phone_number AS customer_phone,
           w.full_name AS worker_name
        FROM daily_tasks dt
        JOIN vehicles v ON v.id = dt.vehicle_id
        JOIN users u ON u.id = v.user_id
        LEFT JOIN users w ON w.id = dt.assigned_worker_id
-       WHERE dt.task_date = COALESCE($1::date, CURRENT_DATE)
-       ORDER BY dt.cluster_id ASC NULLS LAST, dt.id ASC`,
-      [date || null]
+       ORDER BY dt.task_date DESC, dt.cluster_id ASC NULLS LAST, dt.id DESC`
     );
 
     return res.json({
-      date: date || (result.rows[0] ? result.rows[0].task_date : null),
-      tasks: result.rows.map(mapTaskRow),
+      tasks: tasksRes.rows,
     });
   } catch (err) {
-    console.error('خطأ في جلب مهام الأدمن:', err);
-    return res.status(500).json({ error: 'خطأ في السيرفر.' });
+    console.error('Error in GET /api/admin/tasks:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء جلب المهام.' });
   }
 });
 
-// 12. عربيات عميل معيّن
-router.get('/users/:id/vehicles', async (req, res) => {
-  const userId = Number(req.params.id);
-
-  if (isNaN(userId)) {
-    return res.status(400).json({ error: 'رقم المستخدم غير صحيح.' });
-  }
-
+// 10c. GET /api/admin/users
+router.get('/admin/users', async (req, res) => {
   try {
-    const userRes = await pool.query('SELECT id FROM users WHERE id = $1', [userId]);
-
-    if (userRes.rowCount === 0) {
-      return res.status(404).json({ error: 'المستخدم غير موجود.' });
-    }
-
-    const result = await pool.query(
-      `SELECT * FROM vehicles WHERE user_id = $1 ORDER BY id ASC`,
-      [userId]
+    const usersRes = await pool.query(
+      `SELECT
+          u.id,
+          u.full_name,
+          u.phone_number,
+          u.role,
+          u.created_at,
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', v.id,
+                  'make_model', v.make_model,
+                  'license_plate', v.license_plate,
+                  'color', v.color,
+                  'wash_type', v.wash_type,
+                  'weekly_frequency', v.weekly_frequency,
+                  'preferred_days', v.preferred_days,
+                  'location_latitude', v.location_latitude,
+                  'location_longitude', v.location_longitude,
+                  'google_maps_url', v.google_maps_url,
+                  'location_notes', v.location_notes
+                )
+                ORDER BY v.id ASC
+              )
+              FROM vehicles v
+              WHERE v.user_id = u.id
+            ),
+            '[]'::json
+          ) AS vehicles
+       FROM users u
+       ORDER BY u.id ASC`
     );
 
-    return res.json({ vehicles: result.rows });
+    return res.json({
+      users: usersRes.rows,
+    });
   } catch (err) {
-    console.error('خطأ في جلب عربيات المستخدم:', err);
-    return res.status(500).json({ error: 'خطأ في السيرفر.' });
+    console.error('Error in GET /api/admin/users:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء جلب المستخدمين والسيارات.' });
+  }
+});
+
+// 11. PATCH /api/complaints/:id/respond
+router.patch('/complaints/:id/respond', async (req, res) => {
+  try {
+    const complaintId = Number(req.params.id);
+    const adminResponse =
+      typeof req.body.admin_response === 'string' ? req.body.admin_response.trim() : '';
+    const nextStatus =
+      typeof req.body.status === 'string' && VALID_COMPLAINT_STATUSES.includes(req.body.status)
+        ? req.body.status
+        : 'resolved';
+
+    if (!Number.isInteger(complaintId) || complaintId <= 0) {
+      return res.status(400).json({ error: 'رقم الشكوى غير صحيح.' });
+    }
+
+    if (!adminResponse) {
+      return res.status(400).json({ error: 'نص الرد مطلوب.' });
+    }
+
+    const updateRes = await pool.query(
+      `UPDATE complaints
+       SET admin_response = $1,
+           status = $2
+       WHERE id = $3
+       RETURNING id, user_id, vehicle_id, daily_task_id, worker_id, complaint_type, comment, status, admin_response, created_at`,
+      [adminResponse, nextStatus, complaintId]
+    );
+
+    if (updateRes.rowCount === 0) {
+      return res.status(404).json({ error: 'الشكوى غير موجودة.' });
+    }
+
+    return res.json({
+      complaint: updateRes.rows[0],
+    });
+  } catch (err) {
+    console.error('Error in PATCH /api/complaints/:id/respond:', err);
+    return res.status(500).json({ error: 'حدث خطأ أثناء تحديث الشكوى.' });
   }
 });
 

@@ -1,97 +1,86 @@
--- Gold Wash — Database Schema
--- ============================
--- التشغيل: psql "$DATABASE_URL" -f schema.sql
--- متطلبات: PostgreSQL + PostGIS
--- ملاحظة: daily_tasks.complaint_id بيشاور على complaints
--- و complaints.daily_task_id بيشاور على daily_tasks (مرجع دائري)،
--- فالجداول بتتنشئ الأول من غير أحد الـ FKs، وبعدين بيتضاف بـ ALTER TABLE.
-
 CREATE EXTENSION IF NOT EXISTS postgis;
 
--- المستخدمين: عميل / أدمن / عامل
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
-  full_name TEXT NOT NULL,
-  phone_number TEXT UNIQUE NOT NULL,
-  role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin', 'worker')),
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  full_name VARCHAR(120) NOT NULL,
+  phone_number VARCHAR(30) UNIQUE NOT NULL,
+  role VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin', 'worker')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- عربيات العميل (عربية واحدة أو أكتر لكل عميل)
 CREATE TABLE IF NOT EXISTS vehicles (
   id SERIAL PRIMARY KEY,
-  user_id INT NOT NULL REFERENCES users(id),
-  make_model TEXT NOT NULL,
-  license_plate TEXT NOT NULL,
-  color TEXT DEFAULT 'أسود',
-  wash_type TEXT DEFAULT 'dry',
-  weekly_frequency INT DEFAULT 2,
-  preferred_days TEXT[] DEFAULT '{}',
-  location geometry(Point, 4326),
-  location_latitude DOUBLE PRECISION,
-  location_longitude DOUBLE PRECISION,
-  google_maps_url TEXT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  make_model VARCHAR(120) NOT NULL,
+  license_plate VARCHAR(40) NOT NULL,
+  color VARCHAR(40) NOT NULL DEFAULT 'أسود',
+  wash_type VARCHAR(20) NOT NULL DEFAULT 'dry' CHECK (wash_type IN ('dry', 'water')),
+  weekly_frequency INTEGER NOT NULL DEFAULT 2 CHECK (weekly_frequency >= 1 AND weekly_frequency <= 6),
+  preferred_days TEXT[] NOT NULL DEFAULT ARRAY['Saturday', 'Monday', 'Wednesday'],
+  location GEOMETRY(Point, 4326) NOT NULL,
+  location_latitude DOUBLE PRECISION NOT NULL,
+  location_longitude DOUBLE PRECISION NOT NULL,
+  google_maps_url TEXT NOT NULL,
   location_notes TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- مهام الغسيل اليومية (بيولّدها scheduler.js كل يوم 5 مساءً)
--- عمود complaint_id من غير FK هنا عشان المرجع الدائري مع complaints؛
--- الـ FK بيتضاف في آخر الملف بـ ALTER TABLE.
 CREATE TABLE IF NOT EXISTS daily_tasks (
   id SERIAL PRIMARY KEY,
-  vehicle_id INT NOT NULL REFERENCES vehicles(id),
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
   task_date DATE NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',
-  cluster_id INT,
-  assigned_worker_id INT REFERENCES users(id),
-  has_complaint BOOLEAN DEFAULT FALSE,
-  complaint_id INT,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed')),
+  cluster_id INTEGER,
+  assigned_worker_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  has_complaint BOOLEAN NOT NULL DEFAULT FALSE,
+  complaint_id INTEGER,
   completion_photo_url TEXT,
   completed_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_daily_tasks_vehicle_date UNIQUE (vehicle_id, task_date)
 );
 
--- يمنع تكرار نفس العربية في نفس اليوم حتى لو الـ scheduler اتشغّل مرتين
-CREATE UNIQUE INDEX IF NOT EXISTS daily_tasks_vehicle_date_unique
-  ON daily_tasks (vehicle_id, task_date);
-
--- فهرس لقوائم مهام اليوم (GET /worker/tasks و GET /admin/tasks)
-CREATE INDEX IF NOT EXISTS daily_tasks_task_date_idx
-  ON daily_tasks (task_date);
-
--- شكاوى العملاء
 CREATE TABLE IF NOT EXISTS complaints (
   id SERIAL PRIMARY KEY,
-  user_id INT NOT NULL REFERENCES users(id),
-  vehicle_id INT NOT NULL REFERENCES vehicles(id),
-  daily_task_id INT REFERENCES daily_tasks(id),
-  worker_id INT REFERENCES users(id),
-  complaint_type TEXT DEFAULT 'bad_wash',
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  daily_task_id INTEGER REFERENCES daily_tasks(id) ON DELETE SET NULL,
+  worker_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  complaint_type VARCHAR(40) NOT NULL DEFAULT 'bad_wash',
   comment TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'open',
+  status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
   admin_response TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- إغلاق المرجع الدائري: daily_tasks.complaint_id -> complaints(id)
--- (اتأجل لحد هنا لأن جدول complaints ماكانش موجود وقت إنشاء daily_tasks)
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'daily_tasks_complaint_id_fkey'
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'fk_daily_tasks_complaint'
   ) THEN
     ALTER TABLE daily_tasks
-      ADD CONSTRAINT daily_tasks_complaint_id_fkey
-      FOREIGN KEY (complaint_id) REFERENCES complaints(id);
+      ADD CONSTRAINT fk_daily_tasks_complaint
+      FOREIGN KEY (complaint_id) REFERENCES complaints(id) ON DELETE SET NULL;
   END IF;
 END $$;
 
+CREATE INDEX IF NOT EXISTS idx_vehicles_user_id ON vehicles(user_id);
+CREATE INDEX IF NOT EXISTS idx_vehicles_location_gist ON vehicles USING GIST (location);
+CREATE INDEX IF NOT EXISTS idx_daily_tasks_task_date ON daily_tasks(task_date);
+CREATE INDEX IF NOT EXISTS idx_daily_tasks_cluster ON daily_tasks(task_date, cluster_id);
+CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status, created_at DESC);
+
 -- ============================================================
--- زرع حساب الأدمن: من قاعدة البيانات فقط — مفيش أي endpoint
--- في الـ API يقدر ينشئ أدمن (POST /users بيعمل 'customer' دايماً).
--- بدّل رقم التليفون والاسم بالقيم الحقيقية، وشيل التعليق، ونفّذ:
+-- Admin seed: COMMENTED OUT on purpose (fixed 2026-12-06).
+-- The bundle shipped this INSERT live with placeholder phone
+-- '01000000000'. Login is phone-only (POST /auth/login, no
+-- password/OTP), so anyone typing 01000000000 would get
+-- admin access. Seed the real admin from the DB only, with
+-- the real phone number, after replacing the values below:
 -- ============================================================
 -- INSERT INTO users (full_name, phone_number, role)
--- VALUES ('الأدمن', '+20XXXXXXXXXX', 'admin')
--- ON CONFLICT (phone_number) DO UPDATE SET role = 'admin';
+-- VALUES ('إدارة جولد واش', '+20XXXXXXXXXX', 'admin')
+-- ON CONFLICT (phone_number) DO UPDATE
+-- SET role = 'admin';
