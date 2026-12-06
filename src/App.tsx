@@ -249,7 +249,6 @@ export function App() {
         <div>
           <h1 className="gw-brand">Gold Wash</h1>
           <p className="gw-subtitle">غسيل سيارات متنقل في مكان ركنتها</p>
-          <p className="gw-muted">الإصدار {APP_VERSION}</p>
         </div>
 
         {user && (
