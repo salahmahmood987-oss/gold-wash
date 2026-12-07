@@ -95,8 +95,8 @@ export async function createVehicle(payload: {
   wash_type: WashType;
   weekly_frequency: number;
   preferred_days: string[];
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   location_notes: string | null;
 }): Promise<Vehicle> {
   const res = await fetch(`${API_BASE_URL}/vehicles`, {

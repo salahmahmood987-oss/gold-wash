@@ -1,3 +1,10 @@
+// Gold Wash — CustomerScreen.tsx من جيميناي (2026-12-07 ~18:29) — الفلو الجديد خطوتين
+// المصدر: محادثة Gemini https://gemini.google.com/app/a804ec2afec3b2c1
+// كود جيميناي حرفياً كما سلّمه. ملاحظات التنفيذ:
+// - بيبعت latitude: null و longitude: null في createVehicle — الباك إند لازم يقبل null
+//   (POST /vehicles) و api.ts لازم تتعدل لـ number | null.
+// - بيستخدم car.latest_task?.status و car.latest_task.completion_photo_url —
+//   اتأكد إن VehicleTaskSummary في src/types.ts فيها الحقلين دول.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
 import {
@@ -57,6 +64,7 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // الخطوة 1: بيانات السيارة
   const [makeModel, setMakeModel] = useState('');
   const [licensePlate, setLicensePlate] = useState('');
   const [color, setColor] = useState('أسود');
@@ -67,12 +75,23 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
     'Monday',
     'Wednesday',
   ]);
-  const [latitude, setLatitude] = useState<string>('30.0444');
-  const [longitude, setLongitude] = useState<string>('31.2357');
-  const [locationNotes, setLocationNotes] = useState<string>('');
   const [submittingCar, setSubmittingCar] = useState(false);
-  const [locating, setLocating] = useState(false);
 
+  // الخطوة 2: تحديد موقع الركنة للسيارة المضافة حديثاً أو للتعديل
+  const [activeVehicleIdForLocation, setActiveVehicleIdForLocation] = useState<number | null>(null);
+  const [streetName, setStreetName] = useState('');
+  const [buildingNumber, setBuildingNumber] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [parkingNotes, setParkingNotes] = useState('');
+
+  // الإحداثيات محفوظة مخفية في الخلفية لخدمة الغسّال
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
+  const [gpsSuccess, setGpsSuccess] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [submittingLocation, setSubmittingLocation] = useState(false);
+
+  // الشكاوى
   const [complaintVehicleId, setComplaintVehicleId] = useState<string>('');
   const [complaintType, setComplaintType] = useState<string>('bad_wash');
   const [complaintComment, setComplaintComment] = useState<string>('');
@@ -104,6 +123,7 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
     );
   };
 
+  // 1. التقاط إحداثيات GPS صامتاً في الخلفية بدون أرقام
   const handleFetchGps = async () => {
     setLocating(true);
     setError(null);
@@ -116,16 +136,18 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
         enableHighAccuracy: true,
         timeout: 10000,
       });
-      setLatitude(String(pos.coords.latitude.toFixed(6)));
-      setLongitude(String(pos.coords.longitude.toFixed(6)));
-      setFeedback('تم تحديد موقع الركنة الحالي عبر GPS.');
+      setLatitude(Number(pos.coords.latitude.toFixed(6)));
+      setLongitude(Number(pos.coords.longitude.toFixed(6)));
+      setGpsSuccess(true);
+      setFeedback('تم تحديد موقعك الحالي عبر GPS بنجاح.');
     } catch (err) {
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
-            setLatitude(String(pos.coords.latitude.toFixed(6)));
-            setLongitude(String(pos.coords.longitude.toFixed(6)));
-            setFeedback('تم تحديد موقع الركنة الحالي عبر المتصفح.');
+            setLatitude(Number(pos.coords.latitude.toFixed(6)));
+            setLongitude(Number(pos.coords.longitude.toFixed(6)));
+            setGpsSuccess(true);
+            setFeedback('تم تحديد موقعك الحالي عبر المتصفح بنجاح.');
             setLocating(false);
           },
           () => {
@@ -141,17 +163,11 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
     }
   };
 
+  // 2. الخطوة الأولى: حفظ بيانات العربية فقط (بدون طلب موقع)
   const handleAddVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     setError(null);
-
-    const latNum = Number(latitude);
-    const lngNum = Number(longitude);
-    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
-      setError('يرجى إدخال خط عرض وخط طول صحيحين.');
-      return;
-    }
 
     const cleanDays = preferredDays.filter((d) => d !== 'Friday');
     if (cleanDays.length === 0) {
@@ -161,7 +177,8 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
 
     setSubmittingCar(true);
     try {
-      const created = await createVehicle({
+      // إرسال الحقول كـ undefined/null للإحداثيات الحسابية لحين خطوة الموقع
+      const payload: any = {
         user_id: user.id,
         make_model: makeModel,
         license_plate: licensePlate,
@@ -169,15 +186,27 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
         wash_type: washType,
         weekly_frequency: weeklyFrequency,
         preferred_days: cleanDays,
-        latitude: latNum,
-        longitude: lngNum,
-        location_notes: locationNotes.trim() ? locationNotes.trim() : null,
-      });
+        latitude: null,
+        longitude: null,
+        location_notes: null,
+      };
+
+      const created = await createVehicle(payload);
       setMakeModel('');
       setLicensePlate('');
-      setLocationNotes('');
       setComplaintVehicleId(String(created.id));
-      setFeedback('تمت إضافة السيارة وحفظ موقع الركنة بنجاح.');
+
+      // الانتقال التلقائي للخطوة الثانية (تحديد موقع العربية المسجلة)
+      setActiveVehicleIdForLocation(created.id);
+      setGpsSuccess(false);
+      setLatitude(null);
+      setLongitude(null);
+      setStreetName('');
+      setBuildingNumber('');
+      setLandmark('');
+      setParkingNotes('');
+
+      setFeedback('تم حفظ العربية بنجاح! يرجى الآن تحديد عنوان ومكان ركنتها بالأسفل.');
       await loadVehicles();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'حدث خطأ أثناء إضافة السيارة.');
@@ -186,26 +215,66 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
     }
   };
 
-  const handleUpdateCarLocation = async (car: Vehicle) => {
-    setFeedback(null);
-    setError(null);
-    const latNum = Number(latitude);
-    const lngNum = Number(longitude);
-    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
-      setError('أدخل إحداثيات صحيحة أولاً لتحديث موقع السيارة.');
+  // 3. الخطوة الثانية: حفظ عنوان وموقع الركنة المجمّع في location_notes
+  const handleSaveLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeVehicleIdForLocation) {
+      setError('يرجى اختيار السيارة أولاً لتحديد موقعها.');
       return;
     }
+
+    if (!gpsSuccess || latitude === null || longitude === null) {
+      setError('يرجى الضغط على زر «تحديد موقعي الآن عبر GPS» أولاً.');
+      return;
+    }
+
+    setSubmittingLocation(true);
+    setFeedback(null);
+    setError(null);
+
+    // تجميع الحقول النصية في نص واحد مجمّع يقرأه الغسّال بوضوح
+    const fullNotesParts = [];
+    if (streetName.trim()) fullNotesParts.push(`الشارع: ${streetName.trim()}`);
+    if (buildingNumber.trim()) fullNotesParts.push(`رقم العمارة: ${buildingNumber.trim()}`);
+    if (landmark.trim()) fullNotesParts.push(`علامة مميزة: ${landmark.trim()}`);
+    if (parkingNotes.trim()) fullNotesParts.push(`ملاحظات الركنة: ${parkingNotes.trim()}`);
+
+    const combinedLocationNotes = fullNotesParts.join(' | ');
+
     try {
-      await updateVehicleLocation(car.id, {
-        latitude: latNum,
-        longitude: lngNum,
-        location_notes: locationNotes.trim() ? locationNotes.trim() : car.location_notes,
+      await updateVehicleLocation(activeVehicleIdForLocation, {
+        latitude,
+        longitude,
+        location_notes: combinedLocationNotes || null,
       });
-      setFeedback(`تم تحديث موقع ركنة السيارة (${car.make_model}).`);
+
+      setFeedback('تم حفظ موقع وتفاصيل مكان الركنة للسيارة بنجاح.');
+      setActiveVehicleIdForLocation(null);
+      setGpsSuccess(false);
+      setLatitude(null);
+      setLongitude(null);
       await loadVehicles();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحديث الموقع.');
+      setError(err instanceof Error ? err.message : 'تعذر حفظ موقع السيارة.');
+    } finally {
+      setSubmittingLocation(false);
     }
+  };
+
+  // بدء تعديل موقع سيارة قائمة من القائمة
+  const startUpdateCarLocation = (car: Vehicle) => {
+    setActiveVehicleIdForLocation(car.id);
+    setGpsSuccess(false);
+    setLatitude(null);
+    setLongitude(null);
+    setStreetName('');
+    setBuildingNumber('');
+    setLandmark('');
+    setParkingNotes(car.location_notes || '');
+    setFeedback(`قم بتحديث عنوان وموقع ركنة السيارة (${car.make_model}).`);
+
+    // سحب بصري لسلسلة التعديل
+    window.scrollTo({ top: document.body.scrollHeight / 2, behavior: 'smooth' });
   };
 
   const handleComplaintSubmit = async (e: React.FormEvent) => {
@@ -237,18 +306,12 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
     }
   };
 
-  const previewLat = Number(latitude);
-  const previewLng = Number(longitude);
-  const hasValidPreview = Number.isFinite(previewLat) && Number.isFinite(previewLng);
-  const bbox = hasValidPreview
-    ? `${(previewLng - 0.008).toFixed(6)},${(previewLat - 0.006).toFixed(6)},${(previewLng + 0.008).toFixed(6)},${(previewLat + 0.006).toFixed(6)}`
-    : '';
-
   return (
     <div className="gw-stack">
       {feedback && <div className="gw-alert gw-alert-success">{feedback}</div>}
       {error && <div className="gw-alert gw-alert-error">{error}</div>}
 
+      {/* 1. قائمة السيارات المسجلة */}
       <div className="gw-card">
         <h2 className="gw-section-title">سياراتي وحالة الغسيل</h2>
         {loadingVehicles ? (
@@ -285,25 +348,23 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
                     <span>التكرار: {car.weekly_frequency}x أسبوعياً</span>
                   </div>
 
-                  {car.location_notes && (
-                    <div className="gw-notes-box">ملاحظات الركنة: {car.location_notes}</div>
+                  {car.location_notes ? (
+                    <div className="gw-notes-box">
+                      <strong>تفاصيل العنوان والركنة:</strong> {car.location_notes}
+                    </div>
+                  ) : (
+                    <div className="gw-muted" style={{ color: '#fca5a5' }}>
+                      ⚠️ لم يتم تحديد موقع الركنة لهذه السيارة بعد.
+                    </div>
                   )}
 
                   <div className="gw-actions-row">
-                    <a
-                      href={car.google_maps_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="gw-link-gold"
-                    >
-                      فتح موقع السيارة على خرائط جوجل
-                    </a>
                     <button
                       type="button"
-                      className="gw-btn gw-btn-outline"
-                      onClick={() => handleUpdateCarLocation(car)}
+                      className="gw-btn gw-btn-outline gw-btn-small"
+                      onClick={() => startUpdateCarLocation(car)}
                     >
-                      تحديث الموقع بالإحداثيات الحالية
+                      تحديد أو تحديث مكان الركنة
                     </button>
                   </div>
 
@@ -318,23 +379,6 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
                         />
                       </div>
                     )}
-
-                  {car.complaints && car.complaints.length > 0 && (
-                    <div className="gw-complaints-history">
-                      {car.complaints.map((c) => (
-                        <div key={c.id} className="gw-complaint-item">
-                          <div>
-                            <strong>شكوى:</strong> {c.comment} ({c.status})
-                          </div>
-                          {c.admin_response && (
-                            <div className="gw-admin-reply">
-                              <strong>رد الإدارة:</strong> {c.admin_response}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -342,8 +386,9 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
         )}
       </div>
 
+      {/* 2. الخطوة الأولى: إضافة سيارة جديدة (بيانات فقط) */}
       <div className="gw-card">
-        <h2 className="gw-section-title">إضافة سيارة جديدة وتحديد موقع الركنة</h2>
+        <h2 className="gw-section-title">إضافة سيارة جديدة (الخطوة 1 من 2)</h2>
         <form onSubmit={handleAddVehicle} className="gw-form">
           <div className="gw-grid-2">
             <label className="gw-field">
@@ -392,7 +437,7 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
             </label>
 
             <label className="gw-field">
-              <span>عدد مرات الغسيل أسبوعياً</span>
+              <span>التكرار أسبوعياً</span>
               <input
                 type="number"
                 min={1}
@@ -404,7 +449,7 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
           </div>
 
           <div className="gw-field">
-            <span>الأيام المفضلة للغسيل (الجمعة إجازة ولا يتم الغسيل فيها)</span>
+            <span>الأيام المفضلة للغسيل (الجمعة إجازة)</span>
             <div className="gw-days-grid">
               {WEEKDAYS.map((day) => {
                 const checked = !day.disabled && preferredDays.includes(day.key);
@@ -426,69 +471,92 @@ export const CustomerScreen: React.FC<CustomerScreenProps> = ({ user }) => {
             </div>
           </div>
 
-          <div className="gw-row-between">
-            <span className="gw-gold-text">موقع ركنة السيارة (GPS)</span>
-            <button
-              type="button"
-              className="gw-btn gw-btn-outline"
-              onClick={handleFetchGps}
-              disabled={locating}
-            >
-              {locating ? 'جاري تحديد الموقع...' : 'تحديد موقعي الآن عبر GPS'}
-            </button>
-          </div>
-
-          <div className="gw-grid-2">
-            <label className="gw-field">
-              <span>خط العرض (Latitude)</span>
-              <input
-                type="text"
-                dir="ltr"
-                value={latitude}
-                onChange={(e) => setLatitude(e.target.value)}
-                required
-              />
-            </label>
-
-            <label className="gw-field">
-              <span>خط الطول (Longitude)</span>
-              <input
-                type="text"
-                dir="ltr"
-                value={longitude}
-                onChange={(e) => setLongitude(e.target.value)}
-                required
-              />
-            </label>
-          </div>
-
-          {hasValidPreview && (
-            <div className="gw-map-box">
-              <iframe
-                title="معاينة موقع السيارة على الخريطة"
-                src={`https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${encodeURIComponent(`${previewLat},${previewLng}`)}`}
-                className="gw-map-iframe"
-                loading="lazy"
-              />
-            </div>
-          )}
-
-          <label className="gw-field">
-            <span>ملاحظات مكان الركنة للفني</span>
-            <input
-              type="text"
-              value={locationNotes}
-              onChange={(e) => setLocationNotes(e.target.value)}
-              placeholder="مثال: أمام العقار رقم 12 بجوار شجرة"
-            />
-          </label>
-
           <button type="submit" className="gw-btn gw-btn-gold" disabled={submittingCar}>
-            {submittingCar ? 'جاري الحفظ...' : 'حفظ السيارة'}
+            {submittingCar ? 'جاري الحفظ...' : 'حفظ السيارة والانتقال لتحديد الموقع ⬅'}
           </button>
         </form>
       </div>
 
+      {/* 3. الخطوة الثانية: تحديد موقع وعنوان الركنة للسيارة */}
+      {activeVehicleIdForLocation && (
+        <div className="gw-card" style={{ borderColor: 'var(--gw-gold)' }}>
+          <h2 className="gw-section-title">
+            تحديد موقع وركنة السيارة (الخطوة 2 من 2)
+          </h2>
+          <p className="gw-muted">
+            حدد موقعك الحالي عبر زر GPS واكتب تفاصيل العنوان ليصلك عامل الغسيل بدقة.
+          </p>
+
+          <form onSubmit={handleSaveLocation} className="gw-form">
+            <button
+              type="button"
+              className={`gw-btn gw-gps-btn ${gpsSuccess ? 'located' : ''}`}
+              onClick={handleFetchGps}
+              disabled={locating}
+            >
+              {locating
+                ? 'جاري تحديد موقعك الجغرافي...'
+                : gpsSuccess
+                  ? 'تم تحديد موقعك بنجاح ✓ (اضغط لإعادة التحديد)'
+                  : '📍 تحديد موقعي الآن عبر GPS'}
+            </button>
+
+            <div className="gw-grid-2">
+              <label className="gw-field">
+                <span>اسم الشارع</span>
+                <input
+                  type="text"
+                  value={streetName}
+                  onChange={(e) => setStreetName(e.target.value)}
+                  placeholder="مثال: شارع مصطفى النحاس"
+                  required
+                />
+              </label>
+
+              <label className="gw-field">
+                <span>رقم العمارة / المبنى</span>
+                <input
+                  type="text"
+                  value={buildingNumber}
+                  onChange={(e) => setBuildingNumber(e.target.value)}
+                  placeholder="مثال: عمارة رقم 14"
+                  required
+                />
+              </label>
+            </div>
+
+            <label className="gw-field">
+              <span>علامة مميزة قريبة</span>
+              <input
+                type="text"
+                value={landmark}
+                onChange={(e) => setLandmark(e.target.value)}
+                placeholder="مثال: بجوار صيدلية العزبي / أمام مسجد الإيمان"
+              />
+            </label>
+
+            <label className="gw-field">
+              <span>ملاحظات مكان الركنة للفني</span>
+              <input
+                type="text"
+                value={parkingNotes}
+                onChange={(e) => setParkingNotes(e.target.value)}
+                placeholder="مثال: ركنة الصف الثاني خلف الشجرة / الجراج السفلي"
+              />
+            </label>
+
+            <button
+              type="submit"
+              className="gw-btn gw-btn-gold"
+              disabled={submittingLocation || !gpsSuccess}
+            >
+              {submittingLocation ? 'جاري حفظ الموقع...' : 'حفظ الموقع والعنوان النهائي'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 4. تقديم شكوى */}
       <div className="gw-card">
         <h2 className="gw-section-title">تقديم شكوى أو ملاحظة على الغسيل</h2>
         <form onSubmit={handleComplaintSubmit} className="gw-form">

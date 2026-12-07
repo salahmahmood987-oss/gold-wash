@@ -38,9 +38,9 @@ export interface Vehicle {
   wash_type: WashType;
   weekly_frequency: number;
   preferred_days: string[];
-  location_latitude: number;
-  location_longitude: number;
-  google_maps_url: string;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  google_maps_url: string | null;
   location_notes: string | null;
   created_at?: string;
   latest_task?: VehicleTaskSummary | null;
@@ -62,9 +62,9 @@ export interface WorkerTaskItem {
   license_plate: string;
   color: string;
   wash_type: WashType;
-  location_latitude: number;
-  location_longitude: number;
-  google_maps_url: string;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  google_maps_url: string | null;
   location_notes: string | null;
   customer_name: string;
   customer_phone: string;
@@ -91,9 +91,9 @@ export interface WorkerTaskDetail {
     wash_type: WashType;
     weekly_frequency: number;
     preferred_days: string[];
-    location_latitude: number;
-    location_longitude: number;
-    google_maps_url: string;
+    location_latitude: number | null;
+    location_longitude: number | null;
+    google_maps_url: string | null;
     location_notes: string | null;
   };
   customer: {
@@ -149,9 +149,9 @@ export interface AdminTask {
   make_model: string;
   license_plate: string;
   wash_type: WashType;
-  location_latitude: number;
-  location_longitude: number;
-  google_maps_url: string;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  google_maps_url: string | null;
   customer_name: string;
   customer_phone: string;
   worker_name: string | null;

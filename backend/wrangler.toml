@@ -1,0 +1,34 @@
+# Gold Wash API — Cloudflare Worker + D1
+# Live: https://gold-wash-api.salahmahmood987.workers.dev
+# Account: 6e46dedf16a6115f472e9f580c7e204a (Salahmahmood987@gmail.com's Account)
+# D1 database: gold-wash-db, id 3348c153-9a1c-4240-8c59-62338379adb0
+#
+# Faithful port of ~/workspace/gold-wash-backend/ (Express + Postgres +
+# PostGIS) to a Worker + D1. Same REST contract, same JSON shapes,
+# same Arabic error messages. See src/index.ts header for the
+# (unavoidable) D1 differences: no PostGIS point, preferred_days as
+# JSON text, has_complaint as 0/1.
+#
+# Deploy (wrangler is NOT authenticated in this VM — `wrangler login`
+# needs an interactive browser OAuth flow — so deploy via the API
+# helper, same Global-Key pattern as the OTP workers):
+#   python3 ~/workspace/scripts/cf_goldwash_deploy.py full
+# Or step by step: create-db | migrate --db-id ID | seed --db-id ID |
+#   deploy --db-id ID | schedules | attach-domain
+#
+# Cron Trigger: daily 17:00 Africa/Cairo = "0 15 * * *" (UTC).
+# Manual run (for testing): POST /api/admin/run-scheduler
+#   with optional JSON {"date": "YYYY-MM-DD"} — defaults to tomorrow
+#   in Cairo. GET works too: /api/admin/run-scheduler?date=YYYY-MM-DD
+
+name = "gold-wash-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-06"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gold-wash-db"
+database_id = "3348c153-9a1c-4240-8c59-62338379adb0"
+
+[triggers]
+crons = ["0 15 * * *"]

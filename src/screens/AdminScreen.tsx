@@ -218,7 +218,7 @@ export const AdminScreen: React.FC = () => {
                     <div className="gw-complaint-tag">مرتبطة بشكوى نشطة</div>
                   )}
                   <a
-                    href={t.google_maps_url}
+                    href={t.google_maps_url ?? undefined}
                     target="_blank"
                     rel="noreferrer"
                     className="gw-link-gold"

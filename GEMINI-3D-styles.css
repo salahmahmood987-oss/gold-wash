@@ -1,0 +1,449 @@
+/* Gold Wash — تصميم Gemini الـ 3D الجديد (2026-12-07 ~18:29)
+   المصدر: محادثة Gemini https://gemini.google.com/app/a804ec2afec3b2c1
+   ملاحظة: هذا هو كود جيميناي حرفياً كما سلّمه، بما فيه الغلطة في
+   .gw-gps-btn (border: 2px stroke — لازم تتصحح لـ solid عند التنفيذ).
+   ولا يغني عن دمج الكلاسات الناقصة من الـ styles.css القديمة. */
+:root {
+  --gw-bg: #0b0b0d;
+  --gw-surface: #141418;
+  --gw-surface-2: #1c1c22;
+  --gw-border: rgba(212, 175, 55, 0.32);
+  --gw-gold: #d4af37;
+  --gw-gold-deep: #c9a227;
+  --gw-gold-light: #f5d77f;
+  --gw-text: #f7f4eb;
+  --gw-muted: #b5ae9a;
+  --gw-danger: #ef4444;
+  --gw-success: #22c55e;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background-color: var(--gw-bg);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(212, 175, 55, 0.08) 0%, transparent 60%),
+    linear-gradient(180deg, #0b0b0d 0%, #050507 100%);
+  color: var(--gw-text);
+  font-family: 'Cairo', 'Tajawal', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+[dir='ltr'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-app {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 16px 14px 64px;
+}
+
+/* الهيدر العلوي الـ 3D */
+.gw-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  background: linear-gradient(145deg, #1d1d24 0%, #121216 100%);
+  border: 1px solid var(--gw-border);
+  border-bottom: 3px solid rgba(212, 175, 55, 0.45);
+  border-radius: 20px;
+  margin-bottom: 20px;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.65),
+    inset 0 1px 1px rgba(255, 255, 255, 0.12),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.gw-brand {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--gw-gold);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8), 0 0 12px rgba(212, 175, 55, 0.3);
+  letter-spacing: 0.5px;
+}
+
+.gw-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: var(--gw-muted);
+}
+
+.gw-user-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(180deg, #16161b 0%, #0d0d10 100%);
+  border: 1px solid var(--gw-border);
+  padding: 8px 14px;
+  border-radius: 14px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* الكروت والبطاقات 3D */
+.gw-card {
+  background: linear-gradient(160deg, #18181f 0%, #111115 100%);
+  border: 1px solid var(--gw-border);
+  border-radius: 20px;
+  padding: 20px 18px;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.08),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.4);
+  position: relative;
+}
+
+.gw-subcard {
+  background: linear-gradient(145deg, #202028 0%, #16161c 100%);
+  border: 1px solid rgba(212, 175, 55, 0.2);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.gw-section-title {
+  margin: 0 0 14px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--gw-gold);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gw-gold-text {
+  color: var(--gw-gold);
+}
+
+.gw-muted {
+  color: var(--gw-muted);
+  font-size: 0.9rem;
+}
+
+.gw-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* النماذج وحقول الإدخال 3D */
+.gw-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--gw-text);
+}
+
+.gw-field input,
+.gw-field select,
+.gw-field textarea,
+.gw-date-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  background: linear-gradient(180deg, #09090c 0%, #111116 100%);
+  color: var(--gw-text);
+  font-family: inherit;
+  font-size: 0.96rem;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
+  transition: all 0.2s ease;
+}
+
+.gw-field textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+
+.gw-field input:focus,
+.gw-field select:focus,
+.gw-field textarea:focus,
+.gw-date-input:focus {
+  outline: none;
+  border-color: var(--gw-gold);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.75),
+    0 0 0 3px rgba(212, 175, 55, 0.25);
+}
+
+/* الأزرار الـ 3D التفاعلية (ضغط وحجم مجسّم) */
+.gw-btn {
+  min-height: 48px;
+  padding: 12px 20px;
+  border-radius: 14px;
+  border: none;
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 800;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  position: relative;
+  transition: all 0.1s ease;
+  user-select: none;
+}
+
+.gw-btn-gold {
+  background: linear-gradient(180deg, #f0d26a 0%, #d4af37 50%, #a8821b 100%);
+  color: #0b0b0d;
+  box-shadow:
+    0 5px 0 #785c10,
+    0 8px 18px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.gw-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.gw-btn-gold:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px 0 #785c10,
+    0 3px 8px rgba(0, 0, 0, 0.7),
+    inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(180deg, #c9a227 0%, #a8821b 100%);
+}
+
+.gw-btn-outline {
+  background: linear-gradient(180deg, #1a1a22 0%, #101015 100%);
+  color: var(--gw-gold);
+  border: 1px solid var(--gw-gold);
+  box-shadow:
+    0 4px 0 rgba(212, 175, 55, 0.3),
+    0 6px 14px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.gw-btn-outline:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    0 1px 0 rgba(212, 175, 55, 0.3),
+    0 2px 5px rgba(0, 0, 0, 0.6);
+}
+
+.gw-btn-small {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 0.86rem;
+  border-radius: 10px;
+}
+
+.gw-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+/* زر تحديد الـ GPS في الخطوة 2 */
+.gw-gps-btn {
+  width: 100%;
+  min-height: 52px;
+  background: linear-gradient(180deg, #262633 0%, #16161e 100%);
+  border: 2px stroke var(--gw-gold);
+  border-radius: 14px;
+  color: var(--gw-gold);
+  font-size: 1.02rem;
+  box-shadow:
+    0 5px 0 #0d0d12,
+    0 8px 20px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.1);
+}
+
+.gw-gps-btn.located {
+  background: linear-gradient(180deg, #153e25 0%, #0d2818 100%);
+  color: #86efac;
+  border-color: #22c55e;
+  box-shadow:
+    0 5px 0 #06150c,
+    0 8px 20px rgba(0, 0, 0, 0.6);
+}
+
+/* الشبكات والشرائح */
+.gw-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.gw-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.gw-days-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gw-day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  background: linear-gradient(180deg, #181820 0%, #0f0f14 100%);
+  color: var(--gw-text);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.4);
+  transition: all 0.15s ease;
+}
+
+.gw-day-chip input[type='checkbox'] {
+  accent-color: var(--gw-gold);
+  cursor: pointer;
+}
+
+.gw-day-chip.selected {
+  background: linear-gradient(180deg, rgba(212, 175, 55, 0.35) 0%, rgba(212, 175, 55, 0.15) 100%);
+  border-color: var(--gw-gold);
+  color: var(--gw-gold);
+  box-shadow: 0 0 10px rgba(212, 175, 55, 0.25);
+}
+
+.gw-day-chip.disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* شاشات وعناصر الدعم */
+.gw-alert {
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.gw-alert-success {
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.2) 0%, rgba(34, 197, 94, 0.08) 100%);
+  border: 1px solid #22c55e;
+  color: #bbf7d0;
+}
+
+.gw-alert-error {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.2) 0%, rgba(239, 68, 68, 0.08) 100%);
+  border: 1px solid #ef4444;
+  color: #fecaca;
+}
+
+.gw-badge {
+  background: linear-gradient(180deg, rgba(212, 175, 55, 0.25) 0%, rgba(212, 175, 55, 0.1) 100%);
+  color: var(--gw-gold);
+  border: 1px solid rgba(212, 175, 55, 0.5);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.gw-notes-box {
+  background: #0d0d11;
+  border-right: 4px solid var(--gw-gold);
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.gw-wash-img {
+  max-width: 100%;
+  max-height: 250px;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid var(--gw-border);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6);
+}
+
+/* شاشة الإدارة والدخول والعمال */
+.gw-auth-tabs {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0 16px;
+  flex-wrap: wrap;
+}
+
+.gw-tab {
+  flex: 1;
+  min-width: 100px;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--gw-border);
+  background: linear-gradient(180deg, #16161d 0%, #0d0d11 100%);
+  color: var(--gw-muted);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4);
+}
+
+.gw-tab.active {
+  background: linear-gradient(180deg, #f0d26a 0%, #d4af37 100%);
+  color: #0b0b0d;
+  border-color: var(--gw-gold);
+  box-shadow: 0 4px 12px rgba(212, 175, 55, 0.35);
+}
+
+.gw-task-tile {
+  width: 100%;
+  text-align: right;
+  background: linear-gradient(145deg, #1e1e26 0%, #14141a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 14px;
+  color: var(--gw-text);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  transition: all 0.15s ease;
+}
+
+.gw-task-tile.selected {
+  border-color: var(--gw-gold);
+  box-shadow: 0 0 0 2px var(--gw-gold), 0 6px 16px rgba(0, 0, 0, 0.6);
+}
