@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { FileOpener } from '@capacitor-community/file-opener';
-import { AdminScreen } from './screens/AdminScreen';
+import { loginByPhone } from './api';
 import { AuthScreen } from './screens/AuthScreen';
 import { CustomerScreen } from './screens/CustomerScreen';
 import { WorkerScreen } from './screens/WorkerScreen';
+import { AdminScreen } from './screens/AdminScreen';
 import type { User } from './types';
 import { APP_VERSION, VERSION_URL } from './version';
 import './styles.css';
@@ -30,8 +31,30 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+function GwLogo() {
+  return (
+    <svg viewBox="0 0 512 512" className="gw-logo" role="img" aria-label="Gold Wash">
+      <rect width="512" height="512" rx="96" fill="#0b0b0d" />
+      <rect x="14" y="14" width="484" height="484" rx="82" fill="none" stroke="#d4af37" strokeWidth="10" />
+      <g fill="none" stroke="#d4af37" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M108 300 L150 230 Q168 200 205 195 L305 195 Q345 195 365 225 L395 270 Q408 285 408 300 L408 320 L104 320 Z" />
+        <path d="M118 268 L395 268" />
+        <circle cx="175" cy="330" r="34" fill="#0b0b0d" />
+        <circle cx="340" cy="330" r="34" fill="#0b0b0d" />
+        <path d="M118 378 Q260 405 395 378" />
+      </g>
+      <g fill="#d4af37">
+        <path d="M422 92 L433 122 L464 134 L433 146 L422 176 L411 146 L380 134 L411 122 Z" />
+        <path d="M84 120 L90 136 L106 142 L90 148 L84 164 L78 148 L62 142 L78 136 Z" />
+      </g>
+    </svg>
+  );
+}
+
 export function App() {
   const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<'customer' | 'worker' | 'admin'>('customer');
+  const [loading, setLoading] = useState(true);
 
   // فحص التحديثات (v2.1.0 — زي Top Service و ind toktok): عند الفتح بنفحص
   // version.json، ولو فيه إصدار أحدث بيظهر مودال "يوجد تحديث جديد" بزر تحديث
@@ -41,18 +64,42 @@ export function App() {
   const [updateProgress, setUpdateProgress] = useState(0);
   const [updateError, setUpdateError] = useState('');
 
+  // الجلسة محفوظة في localStorage (زي v2.3.0) + إعادة تحقق عند الفتح:
+  // بنعيد جلب المستخدم برقمه المخزّن عشان الدور يتحدّث لو كان قديماً
+  // (مثلاً جلسة محفوظة لحساب مكرر اتحذف بعد دمج الأرقام).
+  const booted = useRef(false);
   useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    let stored: User | null = null;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as User;
-        if (parsed && parsed.id && parsed.role) {
-          setUser(parsed);
-        }
+        if (parsed && parsed.id && parsed.role) stored = parsed;
       }
     } catch {
       window.localStorage.removeItem(STORAGE_KEY);
     }
+    if (stored) {
+      setUser(stored);
+      setRole(stored.role);
+      // إعادة تحقق في الخلفية من غير ما نعلّق الفتح (لو مفيش نت بنكمّل بالمحفوظ).
+      void loginByPhone(stored.phone_number)
+        .then((fresh) => {
+          setUser(fresh);
+          setRole(fresh.role);
+          try {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+          } catch {
+            /* تجاهل أخطاء التخزين */
+          }
+        })
+        .catch(() => {
+          /* مفيش نت أو السيرفر مش متاح — بنكمّل بالجلسة المحفوظة */
+        });
+    }
+    setLoading(false);
   }, []);
 
   // فحص التحديثات عند الفتح: لو فيه إصدار أحدث على الريبو يظهر تنبيه جوّه التطبيق.
@@ -201,8 +248,8 @@ export function App() {
       <div className="gw-update-modal" onClick={(e) => e.stopPropagation()}>
         <div className="gw-update-icon">⬆️</div>
         <h2>يوجد تحديث جديد (v{availableUpdate.version})</h2>
-        {availableUpdate.notes && <p className="gw-muted">{availableUpdate.notes}</p>}
-        <p className="gw-muted">لو دوست «بعدين» التنبيه هيظهر تاني بعد 4 فتحات.</p>
+        {availableUpdate.notes && <p className="gw-note">{availableUpdate.notes}</p>}
+        <p className="gw-note">لو دوست «بعدين» التنبيه هيظهر تاني بعد 4 فتحات.</p>
         {updateError && <p className="gw-update-error">{updateError}</p>}
         <div className="gw-update-actions">
           <button
@@ -225,61 +272,75 @@ export function App() {
     </div>
   ) : null;
 
-  const handleAuthenticated = (authenticatedUser: User) => {
-    setUser(authenticatedUser);
+  const handleAuthed = (authedUser: User) => {
+    setUser(authedUser);
+    setRole(authedUser.role);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(authenticatedUser));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(authedUser));
     } catch {
-      // Ignore storage errors
+      /* تجاهل أخطاء التخزين */
     }
   };
 
   const handleLogout = () => {
     setUser(null);
+    setRole('customer');
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
-      // Ignore storage errors
+      /* تجاهل أخطاء التخزين */
     }
   };
 
-  return (
-    <div className="gw-app" dir="rtl">
-      <header className="gw-header">
-        <div>
-          <h1 className="gw-brand">
-            <img src="/gold-wash-icon.svg" alt="Gold Wash" width={36} height={36} style={{ verticalAlign: 'middle' }} /> Gold Wash
-          </h1>
-          <p className="gw-subtitle">غسيل سيارات متنقل في مكان ركنتها</p>
-        </div>
+  if (loading)
+    return (
+      <div className="gw-app">
+        <main className="gw-main">
+          <div className="gw-card">جارٍ التحميل…</div>
+        </main>
+      </div>
+    );
+  if (!user) return <AuthScreen onAuthed={handleAuthed} />;
 
-        {user && (
-          <div className="gw-user-bar">
-            <div>
-              <strong>{user.full_name}</strong>
-              <div className="gw-muted">{user.role}</div>
-            </div>
-            <button
-              type="button"
-              className="gw-btn gw-btn-outline gw-btn-small"
-              onClick={handleLogout}
-            >
+  const roleLabel =
+    role === 'customer' ? 'عميل' : role === 'worker' ? 'عامل غسيل' : role === 'admin' ? 'مشرف' : role;
+
+  return (
+    <div className="gw-app">
+      <header className="gw-header">
+        <div className="gw-header-in">
+          <GwLogo />
+          <div>
+            <div className="gw-title">Gold Wash</div>
+            <div className="gw-sub">غسيل سيارات متنقل</div>
+          </div>
+          <div className="gw-head-right">
+            <span className="gw-role">{roleLabel}</span>
+            <span className="gw-user">{user.full_name}</span>
+            <button className="gw-logout" onClick={handleLogout}>
               خروج
             </button>
           </div>
-        )}
+        </div>
       </header>
-
-      {!user ? (
-        <AuthScreen onAuthenticated={handleAuthenticated} />
-      ) : user.role === 'admin' ? (
-        <AdminScreen />
-      ) : user.role === 'worker' ? (
-        <WorkerScreen user={user} />
-      ) : (
-        <CustomerScreen user={user} />
-      )}
-
+      <main className="gw-main">
+        {user.role === 'admin' && (
+          <nav className="gw-nav">
+            <button className={role === 'customer' ? 'active' : ''} onClick={() => setRole('customer')}>
+              واجهة عميل
+            </button>
+            <button className={role === 'worker' ? 'active' : ''} onClick={() => setRole('worker')}>
+              واجهة عامل
+            </button>
+            <button className={role === 'admin' ? 'active' : ''} onClick={() => setRole('admin')}>
+              لوحة المشرف
+            </button>
+          </nav>
+        )}
+        {role === 'customer' && <CustomerScreen user={user} />}
+        {role === 'worker' && <WorkerScreen user={user} />}
+        {role === 'admin' && <AdminScreen />}
+      </main>
       {updateModal}
     </div>
   );

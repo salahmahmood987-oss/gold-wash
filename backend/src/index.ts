@@ -107,6 +107,20 @@ function num(v: unknown): number {
   return typeof v === 'number' ? v : Number(v);
 }
 
+// Normalize Egyptian phone numbers to E.164 (+20...) so the same number
+// typed as 0155... / 0100... / +20155... always hits the SAME user row.
+// Without this, login auto-creates a duplicate customer for the local
+// format and the real admin/worker role is never found (bug 2026-12-08).
+function normalizePhone(raw: string): string {
+  let p = raw.replace(/[\s\-()]/g, '');
+  if (p.startsWith('00')) p = '+' + p.slice(2);
+  if (p.startsWith('+20') && p.length === 13) return p;
+  if (p.startsWith('20') && p.length === 12) return '+' + p;
+  if (p.startsWith('01') && p.length === 11) return '+20' + p.slice(1);
+  if (p.startsWith('1') && p.length === 10) return '+20' + p;
+  return p;
+}
+
 function buildGoogleMapsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`;
 }
@@ -318,7 +332,7 @@ async function generateDailyTasks(
 // ---------------------------------------------------------------------------
 async function handleUsersPost(db: D1Database, body: Record<string, unknown>): Promise<Response> {
   const fullName = str(body.full_name);
-  const phoneNumber = str(body.phone_number);
+  const phoneNumber = normalizePhone(str(body.phone_number));
   if (!fullName || !phoneNumber) {
     return err('الاسم الكامل ورقم الهاتف مطلوبان.', 400);
   }
@@ -340,7 +354,7 @@ async function handleUsersPost(db: D1Database, body: Record<string, unknown>): P
 }
 
 async function handleLoginPost(db: D1Database, body: Record<string, unknown>): Promise<Response> {
-  const phoneNumber = str(body.phone_number);
+  const phoneNumber = normalizePhone(str(body.phone_number));
   if (!phoneNumber) {
     return err('رقم الهاتف مطلوب لتسجيل الدخول.', 400);
   }
@@ -367,7 +381,7 @@ async function handleLoginPost(db: D1Database, body: Record<string, unknown>): P
 
 async function handleAdminWorkersPost(db: D1Database, body: Record<string, unknown>): Promise<Response> {
   const fullName = str(body.full_name);
-  const phoneNumber = str(body.phone_number);
+  const phoneNumber = normalizePhone(str(body.phone_number));
   if (!fullName || !phoneNumber) {
     return err('الاسم الكامل ورقم الهاتف مطلوبان.', 400);
   }

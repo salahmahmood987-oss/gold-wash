@@ -1,12 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Gold Wash App Icon">
-  <rect x="0" y="0" width="128" height="128" rx="28" fill="#0B0B0D" />
-  <rect x="6" y="6" width="116" height="116" rx="23" fill="none" stroke="#D4AF37" stroke-width="3" />
-
-  <path d="M28 76h72c4.4 0 8-3.1 9-7.2l2.4-9.6c.8-3-1.5-6-4.6-6H93l-8-10.8c-1.8-2.4-4.6-3.8-7.6-3.8H61c-2.8 0-5.4 1.2-7.2 3.4L46.6 52H26c-3.4 0-6 2.6-6 6v10c0 3.4 2.6 8 8 8z" fill="none" stroke="#D4AF37" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="40" cy="78" r="7" fill="#0B0B0D" stroke="#D4AF37" stroke-width="5" />
-  <circle cx="88" cy="78" r="7" fill="#0B0B0D" stroke="#D4AF37" stroke-width="5" />
-
-  <path d="M28 93c12 4.5 24 4.5 36 0s24-4.5 36 0" fill="none" stroke="#D4AF37" stroke-width="4" stroke-linecap="round" />
-
-  <path d="M100 20l3 7.5 7.5 3-7.5 3-3 7.5-3-7.5-7.5-3 7.5-3 3-7.5z" fill="#D4AF37" />
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Gold Wash">
+<rect width="512" height="512" rx="96" fill="#0b0b0d"/>
+<rect x="14" y="14" width="484" height="484" rx="82" fill="none" stroke="#d4af37" strokeWidth="10"/>
+<g fill="none" stroke="#d4af37" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round">
+<path d="M108 300 L150 230 Q168 200 205 195 L305 195 Q345 195 365 225 L395 270 Q408 285 408 300 L408 320 L104 320 Z"/>
+<path d="M118 268 L395 268"/>
+<circle cx="175" cy="330" r="34" fill="#0b0b0d"/>
+<circle cx="340" cy="330" r="34" fill="#0b0b0d"/>
+<path d="M118 378 Q260 405 395 378"/>
+</g>
+<g fill="#d4af37">
+<path d="M422 92 L433 122 L464 134 L433 146 L422 176 L411 146 L380 134 L411 122 Z"/>
+<path d="M84 120 L90 136 L106 142 L90 148 L84 164 L78 148 L62 142 L78 136 Z"/>
+</g>
 </svg>

@@ -10,311 +10,203 @@ import type {
   AdminComplaint,
   AdminTask,
   AdminUserWithVehicles,
-  ComplaintStatus,
 } from '../types';
 
-export const AdminScreen: React.FC = () => {
+export function AdminScreen() {
   const [tab, setTab] = useState<'tasks' | 'complaints' | 'users'>('tasks');
   const [tasks, setTasks] = useState<AdminTask[]>([]);
   const [complaints, setComplaints] = useState<AdminComplaint[]>([]);
   const [users, setUsers] = useState<AdminUserWithVehicles[]>([]);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [wName, setWName] = useState('');
+  const [wPhone, setWPhone] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [replies, setReplies] = useState<Record<number, string>>({});
 
-  const [replyTextById, setReplyTextById] = useState<Record<number, string>>({});
-  const [statusById, setStatusById] = useState<Record<number, ComplaintStatus>>({});
-  const [savingId, setSavingId] = useState<number | null>(null);
-
-  const [workerName, setWorkerName] = useState('');
-  const [workerPhone, setWorkerPhone] = useState('');
-  const [registeringWorker, setRegisteringWorker] = useState(false);
-
-  const loadAll = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setErr('');
     try {
-      const [tasksData, complaintsData, usersData] = await Promise.all([
-        getAdminTasks(),
-        getAdminComplaints(),
-        getAdminUsers(),
-      ]);
-      setTasks(tasksData);
-      setComplaints(complaintsData);
-      setUsers(usersData);
-
-      const nextReplies: Record<number, string> = {};
-      const nextStatuses: Record<number, ComplaintStatus> = {};
-      for (const c of complaintsData) {
-        nextReplies[c.id] = c.admin_response || '';
-        nextStatuses[c.id] = c.status;
-      }
-      setReplyTextById(nextReplies);
-      setStatusById(nextStatuses);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات الإدارة.');
+      const [t, c, u] = await Promise.all([getAdminTasks(), getAdminComplaints(), getAdminUsers()]);
+      setTasks(t);
+      setComplaints(c);
+      setUsers(u);
+    } catch {
+      setErr('تعذّر تحميل بيانات لوحة المشرف');
     } finally {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    load();
+  }, [load]);
 
-  const handleSendReply = async (complaintId: number) => {
-    const responseText = (replyTextById[complaintId] || '').trim();
-    const nextStatus = statusById[complaintId] || 'resolved';
-    if (!responseText) {
-      setError('اكتب نص الرد قبل الحفظ.');
-      return;
-    }
-
-    setSavingId(complaintId);
-    setError(null);
-    setFeedback(null);
-    try {
-      await respondToComplaint(complaintId, {
-        admin_response: responseText,
-        status: nextStatus,
-      });
-      setFeedback(`تم حفظ الرد على الشكوى رقم #${complaintId}.`);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر حفظ الرد.');
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const handleRegisterWorker = async (e: React.FormEvent) => {
+  async function addWorker(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    setFeedback(null);
-
-    const name = workerName.trim();
-    const phone = workerPhone.trim();
-    if (!name || !phone) {
-      setError('اكتب اسم عامل الغسيل ورقم موبايله قبل التسجيل.');
+    setErr('');
+    setMsg('');
+    const phone = wPhone.trim().replace(/[^0-9]/g, '');
+    if (!wName.trim() || !(/^01[0-9]{9}$/.test(phone) || /^20[0-9]{10}$/.test(phone))) {
+      setErr('أدخل اسم العامل ورقم موبايل مصري صحيح');
       return;
     }
-
-    setRegisteringWorker(true);
+    setSaving(true);
     try {
-      const created = await registerWorker({ full_name: name, phone_number: phone });
-      setWorkerName('');
-      setWorkerPhone('');
-      setFeedback(`تم تسجيل عامل الغسيل ${created.full_name} (${created.phone_number}) بنجاح.`);
-      await loadAll();
-      setTab('users');
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذّر تسجيل عامل الغسيل. حاول مرة أخرى.'
-      );
+      await registerWorker({ full_name: wName.trim(), phone_number: phone });
+      setMsg('تم تسجيل العامل بنجاح');
+      setWName('');
+      setWPhone('');
+      await load();
+    } catch (err: any) {
+      setErr(err?.message || 'تعذّر تسجيل العامل');
     } finally {
-      setRegisteringWorker(false);
+      setSaving(false);
     }
-  };
+  }
+
+  async function changeComplaint(id: number, status: 'open' | 'in_progress' | 'resolved') {
+    setErr('');
+    setMsg('');
+    const c = complaints.find((x) => x.id === id);
+    // السيرفر يشترط نص رد غير فارغ — نستخدم المكتوب، وإلا الرد المحفوظ من قبل.
+    const text = (replies[id] ?? '').trim() || (c?.admin_response ?? '').trim();
+    if (!text) {
+      setErr('اكتب رد الإدارة قبل تحديث الشكوى');
+      return;
+    }
+    try {
+      await respondToComplaint(id, { admin_response: text, status });
+      setMsg('تم تحديث الشكوى بنجاح');
+      await load();
+    } catch {
+      setErr('تعذّر تحديث الشكوى');
+    }
+  }
+
+  const cBadge = (s: string) =>
+    s === 'resolved' ? (
+      <span className="gw-badge green">تمت المعالجة</span>
+    ) : s === 'in_progress' ? (
+      <span className="gw-badge">قيد المعالجة</span>
+    ) : (
+      <span className="gw-badge red">مفتوحة</span>
+    );
 
   return (
     <div className="gw-stack">
-      {feedback && <div className="gw-alert gw-alert-success">{feedback}</div>}
-      {error && <div className="gw-alert gw-alert-error">{error}</div>}
+      {err && <div className="gw-alert red">{err}</div>}
+      {msg && <div className="gw-alert green">{msg}</div>}
 
-      <div className="gw-card">
-        <h2 className="gw-section-title">تسجيل عامل غسيل</h2>
-        <p className="gw-muted">
-          سجّل رقم موبايل العامل هنا، وبعدها يدخل من نفس شاشة الدخول برقمه فيظهر له
-          تبويبات العامل مباشرة — من غير أي اختيار دور.
-        </p>
-        <form onSubmit={handleRegisterWorker} className="gw-form">
-          <div className="gw-grid-2">
-            <label className="gw-field">
-              <span>اسم عامل الغسيل</span>
-              <input
-                type="text"
-                value={workerName}
-                onChange={(e) => setWorkerName(e.target.value)}
-                placeholder="مثال: محمد أحمد"
-                required
-              />
-            </label>
-
-            <label className="gw-field">
-              <span>رقم موبايل العامل</span>
-              <input
-                type="tel"
-                dir="ltr"
-                value={workerPhone}
-                onChange={(e) => setWorkerPhone(e.target.value)}
-                placeholder="01012345678"
-                required
-              />
-            </label>
-          </div>
-
-          <button type="submit" className="gw-btn gw-btn-gold" disabled={registeringWorker}>
-            {registeringWorker ? 'جاري التسجيل...' : 'تسجيل عامل الغسيل'}
+      <section className="gw-card">
+        <h2 style={{ marginTop: 0 }}>تسجيل عامل غسيل جديد</h2>
+        <form onSubmit={addWorker} className="gw-grid cols-2">
+          <input value={wName} onChange={(e) => setWName(e.target.value)} placeholder="اسم العامل" />
+          <input
+            dir="ltr"
+            inputMode="tel"
+            value={wPhone}
+            onChange={(e) => setWPhone(e.target.value.replace(/[^0-9+]/g, ''))}
+            placeholder="01xxxxxxxxx"
+          />
+          <button className="gw-btn gw-btn-gold" disabled={saving}>
+            {saving ? 'جارٍ الحفظ…' : 'تسجيل العامل'}
           </button>
         </form>
-      </div>
+      </section>
 
-      <div className="gw-card">
-        <div className="gw-row-between">
-          <h2 className="gw-section-title">لوحة تحكم الإدارة</h2>
-          <button type="button" className="gw-btn gw-btn-outline" onClick={loadAll}>
-            تحديث البيانات
-          </button>
-        </div>
-
-        <div className="gw-auth-tabs">
-          <button
-            type="button"
-            className={`gw-tab ${tab === 'tasks' ? 'active' : ''}`}
-            onClick={() => setTab('tasks')}
-          >
-            المهام ({tasks.length})
+      <section className="gw-card">
+        <div className="gw-tabs">
+          <button className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>
+            المهام
           </button>
           <button
-            type="button"
-            className={`gw-tab ${tab === 'complaints' ? 'active' : ''}`}
+            className={tab === 'complaints' ? 'active' : ''}
             onClick={() => setTab('complaints')}
           >
-            الشكاوى ({complaints.length})
+            الشكاوى ({complaints.filter((c) => c.status !== 'resolved').length})
           </button>
-          <button
-            type="button"
-            className={`gw-tab ${tab === 'users' ? 'active' : ''}`}
-            onClick={() => setTab('users')}
-          >
-            المستخدمون والسيارات ({users.length})
+          <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>
+            المستخدمون
           </button>
         </div>
 
         {loading ? (
-          <p className="gw-muted">جاري التحميل...</p>
+          <p className="gw-note">جارٍ تحميل البيانات…</p>
         ) : tab === 'tasks' ? (
-          <div className="gw-car-list">
-            {tasks.length === 0 ? (
-              <p className="gw-muted">لا توجد مهام مسجلة حالياً.</p>
-            ) : (
-              tasks.map((t) => (
-                <div key={t.id} className="gw-subcard">
-                  <div className="gw-row-between">
-                    <strong className="gw-gold-text">
-                      مهمة #{t.id} — {t.make_model} ({t.license_plate})
-                    </strong>
-                    <span className="gw-badge">
-                      {t.status === 'completed' ? 'مكتمل' : 'قيد الانتظار'}
-                    </span>
-                  </div>
-                  <div className="gw-muted">
-                    التاريخ: {t.task_date} — النطاق: #{t.cluster_id ?? '—'} — العميل: {t.customer_name} (
-                    {t.customer_phone})
-                  </div>
-                  {t.has_complaint && (
-                    <div className="gw-complaint-tag">مرتبطة بشكوى نشطة</div>
-                  )}
-                  <a
-                    href={t.google_maps_url ?? undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="gw-link-gold"
-                  >
-                    عرض موقع السيارة
-                  </a>
+          tasks.length === 0 ? (
+            <div className="gw-empty">لا توجد مهام بعد.</div>
+          ) : (
+            tasks.map((t) => (
+              <article key={t.id} className="gw-subcard" style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <strong>مهمة #{t.id}</strong>
+                  <span className="gw-badge">{t.status === 'completed' ? 'مكتمل' : 'قيد الانتظار'}</span>
+                  {t.has_complaint && <span className="gw-badge red">يوجد شكوى</span>}
                 </div>
-              ))
-            )}
-          </div>
+                <div className="gw-note" style={{ marginTop: 6 }}>
+                  السيارة: {t.make_model} • التاريخ: {t.task_date} • النطاق:{' '}
+                  {t.cluster_id !== null ? '#' + t.cluster_id : '—'} • العميل: {t.customer_name}
+                </div>
+              </article>
+            ))
+          )
         ) : tab === 'complaints' ? (
-          <div className="gw-car-list">
-            {complaints.length === 0 ? (
-              <p className="gw-muted">لا توجد شكاوى حالياً.</p>
-            ) : (
-              complaints.map((c) => (
-                <div key={c.id} className="gw-subcard">
-                  <div className="gw-row-between">
-                    <strong className="gw-gold-text">
-                      شكوى #{c.id} — {c.make_model} ({c.license_plate})
-                    </strong>
-                    <span className="gw-badge">{c.status}</span>
-                  </div>
-                  <div className="gw-muted">
-                    العميل: {c.customer_name} ({c.customer_phone}) — النوع: {c.complaint_type}
-                  </div>
-                  <div className="gw-notes-box">{c.comment}</div>
-
-                  <div className="gw-form">
-                    <label className="gw-field">
-                      <span>حالة الشكوى</span>
-                      <select
-                        value={statusById[c.id] || c.status}
-                        onChange={(e) =>
-                          setStatusById((prev) => ({
-                            ...prev,
-                            [c.id]: e.target.value as ComplaintStatus,
-                          }))
-                        }
-                      >
-                        <option value="open">مفتوحة (open)</option>
-                        <option value="in_progress">قيد المعالجة (in_progress)</option>
-                        <option value="resolved">تم الحل (resolved)</option>
-                      </select>
-                    </label>
-
-                    <label className="gw-field">
-                      <span>رد الإدارة للعميل</span>
-                      <textarea
-                        rows={2}
-                        value={replyTextById[c.id] ?? ''}
-                        onChange={(e) =>
-                          setReplyTextById((prev) => ({
-                            ...prev,
-                            [c.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="اكتب رد الإدارة..."
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      className="gw-btn gw-btn-gold"
-                      disabled={savingId === c.id}
-                      onClick={() => handleSendReply(c.id)}
-                    >
-                      {savingId === c.id ? 'جاري الحفظ...' : 'حفظ الرد وتحديث الحالة'}
-                    </button>
-                  </div>
+          complaints.length === 0 ? (
+            <div className="gw-empty">لا توجد شكاوى حالياً.</div>
+          ) : (
+            complaints.map((c) => (
+              <article key={c.id} className="gw-subcard" style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <strong>شكوى #{c.id}</strong>
+                  {cBadge(c.status)}
+                  <span className="gw-note">
+                    {c.make_model} — {c.customer_name}
+                  </span>
                 </div>
-              ))
-            )}
-          </div>
+                <p style={{ margin: '8px 0' }}>{c.comment}</p>
+                <textarea
+                  rows={2}
+                  value={replies[c.id] ?? c.admin_response ?? ''}
+                  onChange={(e) => setReplies({ ...replies, [c.id]: e.target.value })}
+                  placeholder="اكتب رد الإدارة…"
+                />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                  <button
+                    className="gw-btn gw-btn-outline"
+                    onClick={() => changeComplaint(c.id, 'in_progress')}
+                  >
+                    قيد المعالجة
+                  </button>
+                  <button
+                    className="gw-btn gw-btn-gold"
+                    onClick={() => changeComplaint(c.id, 'resolved')}
+                  >
+                    حلّ الشكوى
+                  </button>
+                </div>
+              </article>
+            ))
+          )
         ) : (
-          <div className="gw-car-list">
-            {users.map((u) => (
-              <div key={u.id} className="gw-subcard">
-                <div className="gw-row-between">
-                  <strong className="gw-gold-text">
-                    {u.full_name} (<span dir="ltr">{u.phone_number}</span>)
-                  </strong>
-                  <span className="gw-badge">{u.role}</span>
+          users.length === 0 ? (
+            <div className="gw-empty">لا يوجد مستخدمون بعد.</div>
+          ) : (
+            users.map((u) => (
+              <article key={u.id} className="gw-subcard" style={{ marginBottom: 10 }}>
+                <strong>{u.full_name}</strong> <span className="gw-badge">{u.role}</span>
+                <div className="gw-note">الموبايل: {u.phone_number}</div>
+                <div className="gw-note">
+                  السيارات:{' '}
+                  {u.vehicles?.map((v) => `${v.make_model} (${v.license_plate})`).join('، ') ||
+                    'لا توجد سيارات'}
                 </div>
-                <div className="gw-muted">عدد السيارات: {u.vehicles.length}</div>
-                {u.vehicles.map((v) => (
-                  <div key={v.id} className="gw-mini-car">
-                    • {v.make_model} — لوحة {v.license_plate} —{' '}
-                    {v.wash_type === 'dry' ? 'غسيل جاف' : 'غسيل بالمياه'} ({v.weekly_frequency}x)
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+              </article>
+            ))
+          )
         )}
-      </div>
+      </section>
     </div>
   );
-};
+}

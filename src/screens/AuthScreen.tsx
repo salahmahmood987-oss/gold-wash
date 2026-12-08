@@ -1,171 +1,166 @@
 import React, { useState } from 'react';
-import { ApiError, loginByPhone, registerUser } from '../api';
+import { loginByPhone, registerUser } from '../api';
 import type { User } from '../types';
-
-interface AuthScreenProps {
-  onAuthenticated: (user: User) => void;
-}
 
 // TEMPORARY — 123456 bypass until real OTP (same pattern as اطلبنا v27)
 const TEMPORARY_CODE = '123456';
 
 const VALID_ROLES: ReadonlySet<string> = new Set(['admin', 'worker', 'customer']);
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
-  const [step, setStep] = useState<'phone' | 'code'>('phone');
-  const [fullName, setFullName] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [code, setCode] = useState('');
+/** رقم مصري مقبول: 01xxxxxxxxx أو 20xxxxxxxxxx (يعادل +20...) — السيرفر يوحّد الصيغة. */
+function isValidEgyptianPhone(digits: string): boolean {
+  return /^01[0-9]{9}$/.test(digits) || /^20[0-9]{10}$/.test(digits);
+}
+
+export function AuthScreen({ onAuthed }: { onAuthed: (u: User) => void }) {
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [code, setCode] = useState(['', '', '', '', '', '']);
+  const [step, setStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
 
-  const handlePhoneSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const phone = phoneNumber.trim();
-    if (!phone) {
-      setError('اكتب رقم الموبايل أولاً.');
-      return;
+  function setDigit(i: number, v: string) {
+    if (!/^[0-9]?$/.test(v)) return;
+    const n = [...code];
+    n[i] = v;
+    setCode(n);
+    if (v && i < 5) {
+      const el = document.getElementById('otp-' + (i + 1));
+      el?.focus();
     }
-    setStep('code');
-  };
+  }
 
-  const handleCodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    // TEMPORARY — 123456 bypass until real OTP (same pattern as اطلبنا v27)
-    if (code.trim() !== TEMPORARY_CODE) {
-      setError('الكود غير صحيح. تأكد من الكود المكوّن من 6 أرقام وحاول مرة أخرى.');
-      return;
+  function onOtpKeyDown(i: number, e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Backspace' && !code[i] && i > 0) {
+      const el = document.getElementById('otp-' + (i - 1));
+      el?.focus();
     }
+  }
 
-    const phone = phoneNumber.trim();
+  async function sendCode(e: React.FormEvent) {
+    e.preventDefault();
+    setErr('');
+    setMsg('');
     setLoading(true);
     try {
-      let user: User;
-      try {
-        user = await loginByPhone(phone);
-      } catch (err) {
-        // الرقم غير مسجل على السيرفر (404): سجّل عميلاً جديداً ثم أعد الدخول.
-        if (err instanceof ApiError && err.status === 404) {
-          const name = fullName.trim();
-          if (!name) {
-            setError(
-              'هذا الرقم غير مسجل في النظام. اكتب اسمك بالكامل في خطوة الرقم ثم أعد المحاولة.'
-            );
-            setStep('phone');
-            return;
-          }
-          await registerUser({ full_name: name, phone_number: phone });
-          user = await loginByPhone(phone);
-        } else {
-          throw err;
-        }
+      const p = phone.trim().replace(/[^0-9]/g, '');
+      if (!isValidEgyptianPhone(p))
+        throw new Error('أدخل رقم موبايل مصري صحيح (01xxxxxxxxx أو +20xxxxxxxxxx)');
+      // الدخول بيعمل حساب عميل تلقائياً لو الرقم جديد (السيرفر لا يرجّع 404 أبداً).
+      const u = await loginByPhone(p);
+      // لو الحساب اتعمل دلوقتي بالرقم كاسم (أول تسجيل) والعميل كتب اسمه،
+      // حدّث الاسم من غير ما نمس الدور (الدور بييجي من السيرفر بس).
+      const typedName = name.trim();
+      if (typedName && u.role === 'customer' && u.full_name === u.phone_number) {
+        await registerUser({ full_name: typedName, phone_number: p });
+        await loginByPhone(p);
       }
-
-      // الدور يأتي من رد السيرفر فقط — الواجهة لا ترسل أي دور ولا تخمّنه.
-      if (!user || !user.id || !VALID_ROLES.has(user.role)) {
-        setError(
-          'رد السيرفر لا يحتوي على دور واضح للمستخدم (admin/worker/customer)، فتعذّر تحديد الشاشة المناسبة. حاول مرة أخرى أو راجع الإدارة.'
-        );
-        return;
-      }
-      onAuthenticated(user);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذّر تسجيل الدخول. حاول مرة أخرى.'
-      );
+      const display = p.startsWith('20') ? '+' + p : p;
+      setMsg(`أرسلنا كوداً إلى الرقم ${display}`);
+      setStep(2);
+    } catch (err: any) {
+      setErr(err?.message || 'تعذّر إرسال الكود');
     } finally {
       setLoading(false);
     }
-  };
+  }
+
+  async function verify(e: React.FormEvent) {
+    e.preventDefault();
+    setErr('');
+    setLoading(true);
+    try {
+      const c = code.join('');
+      if (c.length !== 6) throw new Error('أدخل كود التحقق المكوّن من 6 أرقام');
+      // TEMPORARY — 123456 bypass until real OTP
+      if (c !== TEMPORARY_CODE) throw new Error('الكود غير صحيح. تأكد من الكود المكوّن من 6 أرقام وحاول مرة أخرى.');
+      const u = await loginByPhone(phone.trim().replace(/[^0-9]/g, ''));
+      if (!u || !u.id || !VALID_ROLES.has(u.role)) {
+        throw new Error('رد السيرفر لا يحتوي على دور واضح للمستخدم، فتعذّر تحديد الشاشة المناسبة. حاول مرة أخرى أو راجع الإدارة.');
+      }
+      onAuthed(u);
+    } catch (err: any) {
+      setErr(err?.message || 'الكود غير صحيح');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
-    <div className="gw-card">
-      {step === 'phone' ? (
-        <>
-          <h2 className="gw-section-title">دخول برقم الموبايل</h2>
-          <p className="gw-muted">
-            اكتب رقم موبايلك وهنبعت لك كود تأكيد. لو دي أول مرة تسجل، اكتب اسمك كمان.
+    <div className="gw-app">
+      <main className="gw-main">
+        <div className="gw-card" style={{ maxWidth: 520, margin: '40px auto' }}>
+          <h1 style={{ margin: '0 0 6px' }}>أهلاً بك في Gold Wash</h1>
+          <p className="gw-note" style={{ marginTop: 0 }}>
+            سجّل دخولك برقم موبايلك لمتابعة غسيل عربيتك.
           </p>
-
-          {error && <div className="gw-alert gw-alert-error">{error}</div>}
-
-          <form onSubmit={handlePhoneSubmit} className="gw-form">
-            <label className="gw-field">
-              <span>رقم الموبايل</span>
+          {err && <div className="gw-alert red">{err}</div>}
+          {msg && <div className="gw-alert green">{msg}</div>}
+          {step === 1 ? (
+            <form onSubmit={sendCode} className="gw-stack">
+              <label className="gw-label" htmlFor="auth-name">
+                الاسم (للتسجيل لأول مرة)
+              </label>
               <input
-                type="tel"
+                id="auth-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="مثال: أحمد محمد"
+              />
+              <label className="gw-label" htmlFor="auth-phone">
+                رقم الموبايل
+              </label>
+              <input
+                id="auth-phone"
                 dir="ltr"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder="01012345678"
-                required
+                inputMode="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/[^0-9+]/g, ''))}
+                placeholder="01xxxxxxxxx"
               />
-            </label>
-
-            <label className="gw-field">
-              <span>الاسم بالكامل (مطلوب عند أول تسجيل فقط)</span>
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="مثال: أحمد محمود"
-              />
-            </label>
-
-            <button type="submit" className="gw-btn gw-btn-gold">
-              إرسال كود التأكيد
-            </button>
-          </form>
-        </>
-      ) : (
-        <>
-          <h2 className="gw-section-title">أدخل كود التأكيد</h2>
-          <p className="gw-muted">
-            أرسلنا كوداً من 6 أرقام إلى الرقم <span dir="ltr">{phoneNumber.trim()}</span>.
-          </p>
-          <p className="gw-muted">
-            ⚠️ دخول مؤقت حالياً: استخدم الكود 123456 لحد ما يتظبط إرسال الـ OTP الحقيقي.
-          </p>
-
-          {error && <div className="gw-alert gw-alert-error">{error}</div>}
-
-          <form onSubmit={handleCodeSubmit} className="gw-form">
-            <label className="gw-field">
-              <span>الكود (6 أرقام)</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                dir="ltr"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
-                placeholder="123456"
-                required
-              />
-            </label>
-
-            <button type="submit" className="gw-btn gw-btn-gold" disabled={loading}>
-              {loading ? 'جاري التحقق...' : 'تأكيد الكود والدخول'}
-            </button>
-
-            <button
-              type="button"
-              className="gw-btn gw-btn-outline"
-              onClick={() => {
-                setStep('phone');
-                setError(null);
-                setCode('');
-              }}
-            >
-              تغيير رقم الموبايل
-            </button>
-          </form>
-        </>
-      )}
+              <button className="gw-btn gw-btn-gold gw-btn-block" disabled={loading}>
+                {loading ? 'جارٍ الإرسال…' : 'إرسال كود التأكيد'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={verify} className="gw-stack">
+              <p style={{ margin: 0 }}>أدخل كود التحقق المكوّن من 6 أرقام</p>
+              <p className="gw-note">
+                ⚠️ دخول مؤقت حالياً: استخدم الكود 123456 لحد ما يتظبط إرسال الـ OTP الحقيقي.
+              </p>
+              <div className="gw-otp">
+                {code.map((d, i) => (
+                  <input
+                    key={i}
+                    id={'otp-' + i}
+                    value={d}
+                    inputMode="numeric"
+                    maxLength={1}
+                    onChange={(e) => setDigit(i, e.target.value)}
+                    onKeyDown={(e) => onOtpKeyDown(i, e)}
+                  />
+                ))}
+              </div>
+              <button className="gw-btn gw-btn-gold gw-btn-block" disabled={loading}>
+                {loading ? 'جارٍ التحقق…' : 'تأكيد الدخول'}
+              </button>
+              <button
+                type="button"
+                className="gw-btn gw-btn-outline gw-btn-block"
+                onClick={() => {
+                  setStep(1);
+                  setMsg('');
+                  setErr('');
+                }}
+              >
+                تغيير رقم الموبايل
+              </button>
+            </form>
+          )}
+        </div>
+      </main>
     </div>
   );
-};
+}
