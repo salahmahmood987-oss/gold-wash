@@ -143,6 +143,7 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
         location_notes: null,
       });
       setCreatedId(v.id);
+      setVehicles((prev) => [v, ...prev]);
       setMsg('تم حفظ بيانات العربية بنجاح');
       setStep(2);
     } catch (err: any) {
@@ -274,7 +275,7 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
                 {v.wash_type === 'dry' ? 'جاف' : 'مياه'}
               </div>
               <div className="gw-note">
-                التكرار: {v.weekly_frequency} × أسبوعياً • الأيام: {v.preferred_days.join('، ') || '—'}
+                التكرار: {v.weekly_frequency} × أسبوعياً • الأيام: {v.preferred_days.map((d) => DAYS.find((x) => x.key === d)?.label ?? d).join('، ') || '—'}
               </div>
               {v.location_notes && (
                 <div
