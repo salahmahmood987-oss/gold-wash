@@ -20,12 +20,10 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: User) => void }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
-  const [msg, setMsg] = useState('');
 
   async function sendCode(data: { fullName: string; phone: string }) {
     if (loading) return;
     setErr('');
-    setMsg('');
     setLoading(true);
     try {
       const p = data.phone.trim().replace(/[^0-9]/g, '');
@@ -42,8 +40,8 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: User) => void }) {
         await registerUser({ full_name: typedName, phone_number: p });
         await loginByPhone(p);
       }
-      const display = p.startsWith('20') ? '+' + p : p;
-      setMsg(`أرسلنا كوداً إلى الرقم ${display}`);
+      // رسالة "أرسلنا كوداً…" تعرضها شاشة الـ OTP نفسها داخل الكارت،
+      // فلا نحفظها هنا (كانت تظهر مكررة تحت الكارت).
       setStep(2);
     } catch (err: unknown) {
       setErr(err instanceof Error ? err.message : 'تعذّر إرسال الكود');
@@ -93,7 +91,6 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: User) => void }) {
             onVerify={verify}
             onChangePhone={() => {
               setStep(1);
-              setMsg('');
               setErr('');
             }}
           />
@@ -104,11 +101,8 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: User) => void }) {
             {err}
           </div>
         )}
-        {msg && !err && step === 2 && (
-          <div className="rounded-[12px] bg-[#22C55E]/15 border border-[#22C55E]/50 px-3.5 py-2.5 text-[13px] font-bold text-[#86EFAC] leading-relaxed">
-            {msg}
-          </div>
-        )}
+        {/* لا نعرض رسالة "أرسلنا كوداً…" هنا: شاشة الـ OTP نفسها تعرضها
+            داخل الكارت، فعرضها هنا كان يكررها تحت الكارت. */}
       </div>
     </div>
   );

@@ -23,7 +23,12 @@ color:var(--gw-text);
 font-family:'Cairo','Tajawal',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;
 direction:rtl;
 }
-button,input,select,textarea{font:inherit;color:inherit}
+/* form elements inherit the Cairo family only — NOT font-size/weight:
+   a bare `font:inherit` here is unlayered, so it beats Tailwind's layered
+   font utilities (text-[12px], font-bold, …) on every button/input and made
+   the admin tab labels render 16px/400 instead of 12px/bold. Tailwind's own
+   preflight (in @layer base) still handles size/weight inheritance. */
+button,input,select,textarea{font-family:inherit;color:inherit}
 input,select,textarea{width:100%;background:#0f0f13;border:1px solid var(--gw-border);border-radius:14px;padding:12px 14px;outline:none}
 input:focus,select:focus,textarea:focus{border-color:var(--gw-gold);box-shadow:0 0 0 3px rgba(212,175,55,.18)}
 a{color:var(--gw-gold)}
