@@ -1,7 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import {
   createComplaint,
   createVehicle,
@@ -9,6 +7,14 @@ import {
   updateVehicleLocation,
 } from '../api';
 import type { Vehicle } from '../types';
+import CustomerCarsScreen from '../components/CustomerCarsScreen';
+import type { CustomerCarItem } from '../components/CustomerCarsScreen';
+import AddCarStep1Screen from '../components/AddCarStep1Screen';
+import type { AddCarStep1Payload } from '../components/AddCarStep1Screen';
+import LocationStep2Screen from '../components/LocationStep2Screen';
+import type { AddressParts } from '../components/LocationStep2Screen';
+import CustomerComplaintsScreen from '../components/CustomerComplaintsScreen';
+import type { ComplaintPayload } from '../components/CustomerComplaintsScreen';
 
 const DAYS = [
   { key: 'Saturday', label: 'السبت' },
@@ -20,14 +26,6 @@ const DAYS = [
   { key: 'Friday', label: 'الجمعة (إجازة)', off: true },
 ];
 
-// أنواع الشكاوى — نفس القائمة المعتمدة في v2.3.0 (نصوص حرفية يفهمها السيرفر).
-const COMPLAINT_TYPES = [
-  { id: 'bad_wash', name: 'جودة الغسيل غير مرضية' },
-  { id: 'missed_wash', name: 'لم يتم الغسيل في الموعد' },
-  { id: 'parking_issue', name: 'مشكلة في الوصول لمكان الركنة' },
-  { id: 'other', name: 'ملاحظة أخرى' },
-] as const;
-
 export function CustomerScreen({ user }: { user: { id: number } }) {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [loadingV, setLoadingV] = useState(true);
@@ -36,34 +34,14 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
   const [saving, setSaving] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
   const [createdId, setCreatedId] = useState<number | null>(null);
-  const [form, setForm] = useState({
-    make_model: '',
-    license_plate: '',
-    color: '',
-    wash_type: 'water' as 'water' | 'dry',
-    weekly_frequency: 1,
-    preferred_days: [] as string[],
-  });
-  const [street, setStreet] = useState('');
-  const [building, setBuilding] = useState('');
-  const [floor, setFloor] = useState('');
-  const [apartment, setApartment] = useState('');
-  const [landmark, setLandmark] = useState('');
-  const [parkingNotes, setParkingNotes] = useState('');
+  // مسودة الخطوة 1 — تعيد تعبئة النموذج لو رجع العميل من الخطوة 2 (كما كان).
+  const [step1Draft, setStep1Draft] = useState<AddCarStep1Payload | null>(null);
+  // مسودة حقول عنوان الخطوة 2 — نفس السبب.
+  const [addressDraft, setAddressDraft] = useState<AddressParts | null>(null);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [locOk, setLocOk] = useState(false);
-  const [locSource, setLocSource] = useState<'gps' | 'map' | null>(null);
   const [locBusy, setLocBusy] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
-  const [cVehicle, setCVehicle] = useState('');
-  const [cType, setCType] = useState('');
-  const [cText, setCText] = useState('');
-
-  // خريطة Leaflet الحقيقية لاختيار الموقع — الضغط على نقطة يحددها (من غير أي أرقام ظاهرة).
-  const mapElRef = useRef<HTMLDivElement | null>(null);
-  const leafletMapRef = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.Marker | null>(null);
 
   const load = useCallback(async () => {
     setLoadingV(true);
@@ -80,64 +58,35 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!mapOpen || !mapElRef.current || leafletMapRef.current) return;
-    const center: L.LatLngExpression =
-      lat !== null && lng !== null ? [lat, lng] : [27.1809, 31.1837]; // أسيوط افتراضياً
-    const map = L.map(mapElRef.current).setView(center, 13);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap',
-    }).addTo(map);
-    const pin = L.divIcon({
-      className: 'gw-map-pin',
-      html: '<span></span>',
-      iconSize: [26, 26],
-      iconAnchor: [13, 13],
-    });
-    map.on('click', (e: L.LeafletMouseEvent) => {
-      setLat(Number(e.latlng.lat.toFixed(6)));
-      setLng(Number(e.latlng.lng.toFixed(6)));
-      setLocOk(true);
-      setLocSource('map');
-      if (markerRef.current) {
-        markerRef.current.setLatLng(e.latlng);
-      } else {
-        markerRef.current = L.marker(e.latlng, { icon: pin }).addTo(map);
-      }
-    });
-    leafletMapRef.current = map;
-    // الحاوية كانت مخفية لحظة الإنشاء — إعادة حساب المقاس بعد الظهور.
-    setTimeout(() => map.invalidateSize(), 60);
-    return () => {
-      map.remove();
-      leafletMapRef.current = null;
-      markerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapOpen]);
+  const mappedCars: CustomerCarItem[] = vehicles.map((v) => ({
+    id: v.id,
+    make_model: v.make_model,
+    license_plate: v.license_plate,
+    color: v.color,
+    wash_type: v.wash_type,
+    weekly_frequency: v.weekly_frequency,
+    preferred_days: v.preferred_days.map((d) => DAYS.find((x) => x.key === d)?.label ?? d),
+    status:
+      v.latest_task?.status === 'completed'
+        ? 'completed'
+        : v.latest_task?.status === 'pending'
+          ? 'pending'
+          : 'none',
+    location_notes: v.location_notes,
+  }));
 
-  function toggleDay(d: string) {
-    if (d === 'Friday') return; // الجمعة إجازة — لا تُختار
-    setForm((f) => ({
-      ...f,
-      preferred_days: f.preferred_days.includes(d)
-        ? f.preferred_days.filter((x) => x !== d)
-        : [...f.preferred_days, d],
-    }));
-  }
-
-  async function saveStep1(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveStep1(payload: AddCarStep1Payload) {
+    if (saving) return;
     setErr('');
     setMsg('');
     setSaving(true);
     try {
-      if (!form.make_model.trim() || !form.license_plate.trim())
+      if (!payload.make_model.trim() || !payload.license_plate.trim())
         throw new Error('أدخل موديل العربية ورقم اللوحة');
+      setStep1Draft(payload);
       const v = await createVehicle({
         user_id: user.id,
-        ...form,
+        ...payload,
         latitude: null,
         longitude: null,
         location_notes: null,
@@ -153,7 +102,8 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
     }
   }
 
-  async function gps() {
+  const gps = useCallback(async () => {
+    if (locBusy) return;
     setLocBusy(true);
     setErr('');
     try {
@@ -161,16 +111,22 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
       setLat(pos.coords.latitude);
       setLng(pos.coords.longitude);
       setLocOk(true);
-      setLocSource('gps');
     } catch {
       setErr('تعذّر تحديد موقعك — فعّل الـ GPS وحاول مجدداً');
     } finally {
       setLocBusy(false);
     }
-  }
+  }, [locBusy]);
 
-  async function saveLocation() {
+  const handleMapPick = useCallback((pickedLat: number, pickedLng: number) => {
+    setLat(pickedLat);
+    setLng(pickedLng);
+    setLocOk(true);
+  }, []);
+
+  async function saveLocation(parts: AddressParts) {
     if (!createdId) return;
+    if (saving) return;
     if (!locOk || lat === null || lng === null) {
       setErr('حدد موقع الركنة أولاً عبر GPS أو من الخريطة');
       return;
@@ -179,14 +135,14 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
     setMsg('');
     setSaving(true);
     try {
-      const parts: string[] = [];
-      if (street.trim()) parts.push(`الشارع: ${street.trim()}`);
-      if (building.trim()) parts.push(`رقم العمارة: ${building.trim()}`);
-      if (floor.trim()) parts.push(`الدور: ${floor.trim()}`);
-      if (apartment.trim()) parts.push(`رقم الشقة: ${apartment.trim()}`);
-      if (landmark.trim()) parts.push(`علامة مميزة: ${landmark.trim()}`);
-      if (parkingNotes.trim()) parts.push(`ملاحظات الركنة: ${parkingNotes.trim()}`);
-      const locationNote = parts.join(' | ');
+      const notes: string[] = [];
+      if (parts.streetName.trim()) notes.push(`الشارع: ${parts.streetName.trim()}`);
+      if (parts.buildingNumber.trim()) notes.push(`رقم العمارة: ${parts.buildingNumber.trim()}`);
+      if (parts.floorNumber.trim()) notes.push(`الدور: ${parts.floorNumber.trim()}`);
+      if (parts.apartmentNumber.trim()) notes.push(`رقم الشقة: ${parts.apartmentNumber.trim()}`);
+      if (parts.landmark.trim()) notes.push(`علامة مميزة: ${parts.landmark.trim()}`);
+      if (parts.parkingNotes.trim()) notes.push(`ملاحظات الركنة: ${parts.parkingNotes.trim()}`);
+      const locationNote = notes.join(' | ');
       await updateVehicleLocation(createdId, {
         latitude: lat,
         longitude: lng,
@@ -196,18 +152,11 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
       await load();
       setStep(1);
       setCreatedId(null);
-      setForm({ make_model: '', license_plate: '', color: '', wash_type: 'water', weekly_frequency: 1, preferred_days: [] });
-      setStreet('');
-      setBuilding('');
-      setFloor('');
-      setApartment('');
-      setLandmark('');
-      setParkingNotes('');
+      setStep1Draft(null);
+      setAddressDraft(null);
       setLat(null);
       setLng(null);
       setLocOk(false);
-      setLocSource(null);
-      setMapOpen(false);
     } catch (err: any) {
       setErr(err?.message || 'تعذّر حفظ الموقع');
     } finally {
@@ -215,271 +164,84 @@ export function CustomerScreen({ user }: { user: { id: number } }) {
     }
   }
 
-  async function sendComplaint(e: React.FormEvent) {
-    e.preventDefault();
+  async function sendComplaint(payload: ComplaintPayload) {
     setErr('');
     setMsg('');
-    if (!cVehicle) {
+    if (!payload.vehicle_id) {
       setErr('لا توجد سيارات مسجلة بعد — أضف عربيتك أولاً لتقديم شكوى');
       return;
     }
-    if (!cType) {
-      setErr('اختر نوع الشكوى');
-      return;
-    }
-    if (!cText.trim()) {
+    if (!payload.comment.trim()) {
       setErr('اكتب تفاصيل الشكوى');
       return;
     }
     try {
       await createComplaint({
         user_id: user.id,
-        vehicle_id: Number(cVehicle),
-        complaint_type: cType,
-        comment: cText.trim(),
+        vehicle_id: payload.vehicle_id,
+        complaint_type: payload.complaint_type,
+        comment: payload.comment.trim(),
       });
       setMsg('تم إرسال الشكوى بنجاح');
-      setCText('');
     } catch (err: any) {
       setErr(err?.message || 'تعذّر إرسال الشكوى');
     }
   }
 
-  const statusBadge = (v: Vehicle) => {
-    const s = v.latest_task?.status;
-    if (s === 'completed') return <span className="gw-badge green">مكتمل</span>;
-    if (s === 'pending') return <span className="gw-badge">قيد الانتظار</span>;
-    return <span className="gw-badge gray">لا توجد غسلة حالية</span>;
+  const createdCar = vehicles.find((v) => v.id === createdId);
+  const carLabel = createdCar ? `${createdCar.make_model} — ${createdCar.license_plate}` : '';
+
+  const scrollToAddCar = () => {
+    document.getElementById('gw-add-car')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
-    <div className="gw-stack">
-      {err && <div className="gw-alert red">{err}</div>}
-      {msg && <div className="gw-alert green">{msg}</div>}
+    <div className="flex flex-col items-center gap-3">
+      {err && <div className="gw-alert red w-full max-w-[390px]">{err}</div>}
+      {msg && <div className="gw-alert green w-full max-w-[390px]">{msg}</div>}
 
-      <section className="gw-card">
-        <h2 style={{ marginTop: 0 }}>عربياتي</h2>
-        {loadingV ? (
-          <div className="gw-note">جارٍ تحميل السيارات…</div>
-        ) : vehicles.length === 0 ? (
-          <div className="gw-empty">لا توجد سيارات مسجلة بعد — أضف أول عربية من النموذج بالأسفل.</div>
-        ) : (
-          vehicles.map((v) => (
-            <article key={v.id} className="gw-subcard" style={{ marginBottom: 12 }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <strong style={{ color: 'var(--gw-gold)' }}>{v.make_model}</strong>
-                {statusBadge(v)}
-              </div>
-              <div className="gw-note" style={{ marginTop: 6 }}>
-                اللوحة: {v.license_plate} • اللون: {v.color} • الغسيل:{' '}
-                {v.wash_type === 'dry' ? 'جاف' : 'مياه'}
-              </div>
-              <div className="gw-note">
-                التكرار: {v.weekly_frequency} × أسبوعياً • الأيام: {v.preferred_days.map((d) => DAYS.find((x) => x.key === d)?.label ?? d).join('، ') || '—'}
-              </div>
-              {v.location_notes && (
-                <div
-                  className="gw-note"
-                  style={{ borderInlineStart: '3px solid var(--gw-gold)', paddingInlineStart: 8, marginTop: 6 }}
-                >
-                  {v.location_notes}
-                </div>
-              )}
-            </article>
-          ))
-        )}
-      </section>
+      {loadingV ? (
+        <div className="gw-alert gold w-full max-w-[390px]">جارٍ تحميل السيارات…</div>
+      ) : (
+        <CustomerCarsScreen cars={mappedCars} onAddFirstCar={scrollToAddCar} />
+      )}
 
-      <section className="gw-card">
-        <h2 style={{ marginTop: 0 }}>إضافة عربية جديدة</h2>
-        <div className="gw-steps">
-          <div className={`gw-step ${step === 1 ? 'active' : ''}`}>1 — بيانات العربية</div>
-          <div className={`gw-step ${step === 2 ? 'active' : ''}`}>2 — موقع الركنة</div>
-        </div>
+      <div id="gw-add-car" className="w-full max-w-[390px]">
         {step === 1 ? (
-          <form onSubmit={saveStep1} className="gw-stack">
-            <div className="gw-grid cols-2">
-              <div>
-                <label className="gw-label">الموديل</label>
-                <input
-                  value={form.make_model}
-                  onChange={(e) => setForm({ ...form, make_model: e.target.value })}
-                  placeholder="مثال: تويوتا كورولا 2022"
-                />
-              </div>
-              <div>
-                <label className="gw-label">رقم اللوحة</label>
-                <input
-                  value={form.license_plate}
-                  onChange={(e) => setForm({ ...form, license_plate: e.target.value })}
-                  placeholder="مثال: س ع د 1234"
-                />
-              </div>
-              <div>
-                <label className="gw-label">اللون</label>
-                <input
-                  value={form.color}
-                  onChange={(e) => setForm({ ...form, color: e.target.value })}
-                  placeholder="مثال: أبيض"
-                />
-              </div>
-              <div>
-                <label className="gw-label">نوع الغسيل</label>
-                <select
-                  value={form.wash_type}
-                  onChange={(e) => setForm({ ...form, wash_type: e.target.value as 'water' | 'dry' })}
-                >
-                  <option value="water">مياه</option>
-                  <option value="dry">جاف</option>
-                </select>
-              </div>
-              <div>
-                <label className="gw-label">عدد مرات الغسيل أسبوعياً</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={7}
-                  value={form.weekly_frequency}
-                  onChange={(e) => setForm({ ...form, weekly_frequency: Number(e.target.value) || 1 })}
-                />
-              </div>
-            </div>
-            <div>
-              <span className="gw-label">الأيام المفضلة</span>
-              <div className="gw-day-grid">
-                {DAYS.map((d) => (
-                  <label
-                    key={d.key}
-                    className={`gw-day-chip ${form.preferred_days.includes(d.key) ? 'on' : ''} ${
-                      (d as { off?: boolean }).off ? 'disabled' : ''
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={(d as { off?: boolean }).off}
-                      checked={form.preferred_days.includes(d.key)}
-                      onChange={() => toggleDay(d.key)}
-                    />
-                    <span>{d.label}</span>
-                    {(d as { off?: boolean }).off && <span className="off">يوم إجازة — لا توجد غسلة</span>}
-                  </label>
-                ))}
-              </div>
-            </div>
-            <button className="gw-btn gw-btn-gold gw-btn-block" disabled={saving}>
-              {saving ? 'جارٍ الحفظ…' : 'حفظ بيانات العربية والانتقال للموقع'}
-            </button>
-          </form>
-        ) : (
-          <div className="gw-stack">
-            <button className="gw-gps" onClick={gps} disabled={locBusy}>
-              {locBusy ? 'جارٍ تحديد موقعك…' : '📍 تحديد موقعي الآن'}
-            </button>
-            <button className="gw-map-link" type="button" onClick={() => setMapOpen((o) => !o)}>
-              🗺️ اختر من الخريطة
-            </button>
-            {mapOpen && (
-              <div className="gw-map-box">
-                <div ref={mapElRef} className="gw-map-picker" />
-                <p className="gw-note" style={{ padding: '0 10px 10px' }}>
-                  اضغط على نقطة في الخريطة لاختيار موقع الركنة — لن تظهر أي أرقام إحداثيات.
-                </p>
-              </div>
-            )}
-            {locOk && (
-              <div className="gw-alert green">
-                {locSource === 'map' ? 'تم اختيار الموقع من الخريطة ✓' : 'تم تحديد موقعك بنجاح ✓'}
-              </div>
-            )}
-            <div className="gw-grid cols-2">
-              <div>
-                <label className="gw-label">اسم الشارع</label>
-                <input value={street} onChange={(e) => setStreet(e.target.value)} />
-              </div>
-              <div>
-                <label className="gw-label">رقم العمارة</label>
-                <input value={building} onChange={(e) => setBuilding(e.target.value)} />
-              </div>
-              <div>
-                <label className="gw-label">الدور</label>
-                <input value={floor} onChange={(e) => setFloor(e.target.value)} />
-              </div>
-              <div>
-                <label className="gw-label">رقم الشقة</label>
-                <input value={apartment} onChange={(e) => setApartment(e.target.value)} />
-              </div>
-              <div>
-                <label className="gw-label">علامة مميزة</label>
-                <input
-                  value={landmark}
-                  onChange={(e) => setLandmark(e.target.value)}
-                  placeholder="مثال: بجوار الصيدلية"
-                />
-              </div>
-              <div>
-                <label className="gw-label">ملاحظات الركنة</label>
-                <input
-                  value={parkingNotes}
-                  onChange={(e) => setParkingNotes(e.target.value)}
-                  placeholder="مثال: العربية واقفة في الجراج"
-                />
-              </div>
-            </div>
-            <button
-              className="gw-btn gw-btn-gold gw-btn-block"
-              onClick={saveLocation}
-              disabled={saving || !locOk}
-            >
-              {saving ? 'جارٍ الحفظ…' : 'حفظ الموقع'}
-            </button>
-            <button className="gw-btn gw-btn-outline gw-btn-block" onClick={() => setStep(1)}>
-              رجوع لبيانات العربية
-            </button>
-          </div>
-        )}
-      </section>
-
-      <section className="gw-card">
-        <h2 style={{ marginTop: 0 }}>تقديم شكوى</h2>
-        <form onSubmit={sendComplaint} className="gw-stack">
-          <div>
-            <label className="gw-label">السيارة</label>
-            {vehicles.length === 0 ? (
-              <div className="gw-empty">
-                لا توجد سيارات مسجلة بعد — أضف عربيتك من النموذج بالأعلى لتتمكن من تقديم شكوى.
-              </div>
-            ) : (
-              <select value={cVehicle} onChange={(e) => setCVehicle(e.target.value)}>
-                <option value="">اختر السيارة</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.make_model} — {v.license_plate}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div>
-            <label className="gw-label">نوع الشكوى</label>
-            <select value={cType} onChange={(e) => setCType(e.target.value)}>
-              <option value="">اختر نوع الشكوى</option>
-              {COMPLAINT_TYPES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <label className="gw-label">تفاصيل الشكوى</label>
-          <textarea
-            rows={4}
-            value={cText}
-            onChange={(e) => setCText(e.target.value)}
-            placeholder="اكتب تفاصيل الشكوى هنا…"
+          <AddCarStep1Screen
+            initialMakeModel={step1Draft?.make_model ?? ''}
+            initialLicensePlate={step1Draft?.license_plate ?? ''}
+            initialColor={step1Draft?.color ?? ''}
+            initialWashType={step1Draft?.wash_type ?? 'water'}
+            initialWeeklyFrequency={step1Draft?.weekly_frequency ?? 1}
+            initialPreferredDays={step1Draft?.preferred_days ?? []}
+            onSaveAndNext={saveStep1}
           />
-          <button className="gw-btn gw-btn-gold gw-btn-block">إرسال الشكوى</button>
-        </form>
-      </section>
+        ) : (
+          <LocationStep2Screen
+            carLabel={carLabel}
+            initialAddress={addressDraft ?? undefined}
+            onAddressChange={setAddressDraft}
+            locationSet={locOk}
+            gpsBusy={locBusy}
+            lat={lat}
+            lng={lng}
+            onGpsClick={gps}
+            onLocationChange={handleMapPick}
+            onSaveLocation={saveLocation}
+            onBackToStep1={() => setStep(1)}
+          />
+        )}
+      </div>
+
+      <CustomerComplaintsScreen
+        cars={vehicles.map((v) => ({
+          id: v.id,
+          make_model: v.make_model,
+          license_plate: v.license_plate,
+        }))}
+        onSubmitComplaint={sendComplaint}
+      />
     </div>
   );
 }

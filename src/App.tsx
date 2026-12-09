@@ -6,6 +6,9 @@ import { AuthScreen } from './screens/AuthScreen';
 import { CustomerScreen } from './screens/CustomerScreen';
 import { WorkerScreen } from './screens/WorkerScreen';
 import { AdminScreen } from './screens/AdminScreen';
+import AppHeader from './components/AppHeader';
+import UpdateModal from './components/UpdateModal';
+import { AdminRoleNav } from './components/AdminRoleNav';
 import type { User } from './types';
 import { APP_VERSION, VERSION_URL } from './version';
 import './styles.css';
@@ -29,26 +32,6 @@ function compareSemver(a: string, b: string): number {
     if (d !== 0) return d;
   }
   return 0;
-}
-
-function GwLogo() {
-  return (
-    <svg viewBox="0 0 512 512" className="gw-logo" role="img" aria-label="Gold Wash">
-      <rect width="512" height="512" rx="96" fill="#0b0b0d" />
-      <rect x="14" y="14" width="484" height="484" rx="82" fill="none" stroke="#d4af37" strokeWidth="10" />
-      <g fill="none" stroke="#d4af37" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M108 300 L150 230 Q168 200 205 195 L305 195 Q345 195 365 225 L395 270 Q408 285 408 300 L408 320 L104 320 Z" />
-        <path d="M118 268 L395 268" />
-        <circle cx="175" cy="330" r="34" fill="#0b0b0d" />
-        <circle cx="340" cy="330" r="34" fill="#0b0b0d" />
-        <path d="M118 378 Q260 405 395 378" />
-      </g>
-      <g fill="#d4af37">
-        <path d="M422 92 L433 122 L464 134 L433 146 L422 176 L411 146 L380 134 L411 122 Z" />
-        <path d="M84 120 L90 136 L106 142 L90 148 L84 164 L78 148 L62 142 L78 136 Z" />
-      </g>
-    </svg>
-  );
 }
 
 export function App() {
@@ -242,32 +225,34 @@ export function App() {
     setAvailableUpdate(null);
   };
 
-  // مودال التحديث — بيظهر لما يكون فيه إصدار أحدث (قابل للتجاهل، مش إجباري)
+  // مودال التحديث — بيظهر لما يكون فيه إصدار أحدث (قابل للتجاهل، مش إجباري).
+  // مودال Gemini مفيهوش مكان للتحميل/الخطأ، فبيظهروا كشريط رفيع تحت الكارت.
   const updateModal = availableUpdate ? (
-    <div className="gw-update-overlay" onClick={dismissUpdate}>
-      <div className="gw-update-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="gw-update-icon">⬆️</div>
-        <h2>يوجد تحديث جديد (v{availableUpdate.version})</h2>
-        {availableUpdate.notes && <p className="gw-note">{availableUpdate.notes}</p>}
-        <p className="gw-note">لو دوست «بعدين» التنبيه هيظهر تاني بعد 4 فتحات.</p>
-        {updateError && <p className="gw-update-error">{updateError}</p>}
-        <div className="gw-update-actions">
-          <button
-            type="button"
-            className="gw-btn gw-btn-gold"
-            disabled={updateBusy || !availableUpdate.apkUrl}
-            onClick={() => void installUpdate(availableUpdate.apkUrl, availableUpdate.sha256)}
-          >
-            {updateBusy
-              ? updateProgress > 0
-                ? `بيحمّل التحديث… ${updateProgress}%`
-                : 'بيحمّل التحديث…'
-              : 'حدّث الآن ⬇'}
-          </button>
-          <button type="button" className="gw-btn gw-btn-outline" onClick={dismissUpdate}>
-            بعدين
-          </button>
-        </div>
+    <div
+      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+      onClick={dismissUpdate}
+    >
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[390px]">
+        <UpdateModal
+          version={`v${availableUpdate.version}`}
+          notes={availableUpdate.notes}
+          onUpdateNow={() => void installUpdate(availableUpdate.apkUrl, availableUpdate.sha256)}
+          onLater={dismissUpdate}
+        />
+        {updateBusy && (
+          <div className="mt-3 rounded-[12px] bg-[#1C1C22] border border-[rgba(212,175,55,0.32)] px-3.5 py-2.5 text-[13px] font-bold text-[#F5D77F] leading-relaxed">
+            بيحمّل التحديث… {updateProgress > 0 ? `${updateProgress}%` : ''}
+            <span
+              className="block h-1.5 mt-2 rounded-full bg-[#D4AF37] transition-all"
+              style={{ width: `${updateProgress}%` }}
+            />
+          </div>
+        )}
+        {updateError && (
+          <div className="mt-3 rounded-[12px] bg-[#EF4444]/15 border border-[#EF4444]/50 px-3.5 py-2.5 text-[13px] font-bold text-[#FCA5A5] leading-relaxed">
+            {updateError}
+          </div>
+        )}
       </div>
     </div>
   ) : null;
@@ -294,53 +279,47 @@ export function App() {
 
   if (loading)
     return (
-      <div className="gw-app">
-        <main className="gw-main">
-          <div className="gw-card">جارٍ التحميل…</div>
-        </main>
-      </div>
-    );
-  if (!user) return <AuthScreen onAuthed={handleAuthed} />;
-
-  const roleLabel =
-    role === 'customer' ? 'عميل' : role === 'worker' ? 'عامل غسيل' : role === 'admin' ? 'مشرف' : role;
-
-  return (
-    <div className="gw-app">
-      <header className="gw-header">
-        <div className="gw-header-in">
-          <GwLogo />
-          <div>
-            <div className="gw-title">Gold Wash</div>
-            <div className="gw-sub">غسيل سيارات متنقل</div>
-          </div>
-          <div className="gw-head-right">
-            <span className="gw-role">{roleLabel}</span>
-            <span className="gw-user">{user.full_name}</span>
-            <button className="gw-logout" onClick={handleLogout}>
-              خروج
-            </button>
+      <div
+        dir="rtl"
+        className="min-h-screen bg-[#0B0B0D] text-[#F7F4EB] flex justify-center p-4"
+        style={{ fontFamily: "'Cairo','Tajawal',sans-serif" }}
+      >
+        <div className="w-full max-w-[390px] flex flex-col justify-center gap-3">
+          <div className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] to-[#141418] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.8)] text-center text-[16px] font-bold text-[#F7F4EB]">
+            جارٍ التحميل…
           </div>
         </div>
-      </header>
-      <main className="gw-main">
-        {user.role === 'admin' && (
-          <nav className="gw-nav">
-            <button className={role === 'customer' ? 'active' : ''} onClick={() => setRole('customer')}>
-              واجهة عميل
-            </button>
-            <button className={role === 'worker' ? 'active' : ''} onClick={() => setRole('worker')}>
-              واجهة عامل
-            </button>
-            <button className={role === 'admin' ? 'active' : ''} onClick={() => setRole('admin')}>
-              لوحة المشرف
-            </button>
-          </nav>
-        )}
+      </div>
+    );
+  if (!user)
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-[#0B0B0D] text-[#F7F4EB]"
+        style={{ fontFamily: "'Cairo','Tajawal',sans-serif" }}
+      >
+        <AuthScreen onAuthed={handleAuthed} />
+      </div>
+    );
+
+  return (
+    <div
+      dir="rtl"
+      className="min-h-screen bg-[#0B0B0D] text-[#F7F4EB]"
+      style={{ fontFamily: "'Cairo','Tajawal',sans-serif" }}
+    >
+      <div className="mx-auto flex w-full max-w-[390px] flex-col gap-3 px-4 py-4">
+        <AppHeader
+          userName={user.full_name}
+          userRole={role}
+          userPhone={user.phone_number}
+          onLogout={handleLogout}
+        />
+        {user.role === 'admin' && <AdminRoleNav activeView={role} onSelectView={setRole} />}
         {role === 'customer' && <CustomerScreen user={user} />}
         {role === 'worker' && <WorkerScreen user={user} />}
         {role === 'admin' && <AdminScreen />}
-      </main>
+      </div>
       {updateModal}
     </div>
   );

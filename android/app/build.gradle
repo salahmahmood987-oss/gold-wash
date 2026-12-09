@@ -7,14 +7,29 @@ android {
         applicationId "com.goldwash.app"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 8
-        versionName "2.4.1"
+        versionCode 9
+        versionName "2.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // مفتاح توقيع مثبّت (v2.5.0): نفس المفتاح في كل بناء، عشان التحديث
+        // جوّه التطبيق يركّب فوق النسخة اللي قبله من غير حذف. قبل كده كان
+        // كل بناء CI بيولّد مفتاح debug جديد فالتحديث كان بيرفض التثبيت.
+        // المفتاح ملف debug.keystore جنب الملف ده (alias androiddebugkey).
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

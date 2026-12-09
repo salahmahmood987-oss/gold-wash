@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import {
   completeWorkerTask,
@@ -6,6 +6,10 @@ import {
   getWorkerTasks,
 } from '../api';
 import type { User, WorkerTaskDetail, WorkerTaskItem } from '../types';
+import { WorkerTasksScreen } from '../components/WorkerTasksScreen';
+import type { WorkerTaskSummary } from '../components/WorkerTasksScreen';
+import { WorkerTaskDetailScreen } from '../components/WorkerTaskDetailScreen';
+import type { WorkerTaskDetailView } from '../components/WorkerTaskDetailScreen';
 
 function getTodayIsoDate(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -93,9 +97,9 @@ export function WorkerScreen({ user }: { user: User }) {
     reader.readAsDataURL(file);
   }
 
-  async function finish() {
+  async function finish(payload: { task_id: number; photo_url: string }) {
     if (!detail) return;
-    if (!photo) {
+    if (!payload.photo_url) {
       setErr('التقط صورة الإتمام أولاً');
       return;
     }
@@ -103,156 +107,88 @@ export function WorkerScreen({ user }: { user: User }) {
     setErr('');
     setMsg('');
     try {
-      await completeWorkerTask(detail.task.id, photo);
+      await completeWorkerTask(payload.task_id, payload.photo_url);
       setMsg('تم إتمام المهمة بنجاح');
       setPhoto('');
       await load();
-      await openTask(detail.task.id);
-    } catch (err: any) {
-      setErr(err?.message || 'تعذّر إتمام المهمة');
+      await openTask(payload.task_id);
+    } catch (err: unknown) {
+      setErr(err instanceof Error ? err.message : 'تعذّر إتمام المهمة');
     } finally {
       setSaving(false);
     }
   }
 
-  const badge = (s: string) => {
-    if (s === 'completed') return <span className="gw-badge green">مكتمل</span>;
-    return <span className="gw-badge">قيد الانتظار</span>;
-  };
+  const taskSummaries: WorkerTaskSummary[] = tasks.map((t) => ({
+    task_id: t.task_id,
+    cluster_id: t.cluster_id,
+    make_model: t.make_model,
+    license_plate: t.license_plate,
+    wash_type: t.wash_type,
+    customer_name: t.customer_name,
+    address: t.location_notes ?? '',
+    status: t.status,
+    has_complaint: t.has_complaint,
+  }));
 
-  // تجميع للعرض فقط حسب النطاق (cluster_id) — البيانات نفسها مسطّحة كما يرجّعها الـ API.
-  const grouped = tasks.reduce<Record<string, WorkerTaskItem[]>>((acc, t) => {
-    const key = t.cluster_id !== null ? `نطاق رقم #${t.cluster_id}` : 'بدون نطاق محدد';
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(t);
-    return acc;
-  }, {});
+  const detailView: WorkerTaskDetailView | null = detail
+    ? {
+        task_id: detail.task.id,
+        car_label: `${detail.vehicle.make_model} — ${detail.vehicle.license_plate}`,
+        customer_name: detail.customer.full_name,
+        customer_phone: detail.customer.phone_number,
+        address: detail.vehicle.location_notes ?? '',
+        wash_type: detail.vehicle.wash_type === 'dry' ? 'جاف' : 'مياه',
+        status: detail.task.status,
+        google_maps_url: detail.google_maps_url || detail.vehicle.google_maps_url || '',
+        complaint_alert: detail.complaint_alert.has_complaint
+          ? `تنبيه: توجد شكوى نشطة على هذه السيارة — ${detail.complaint_alert.comment}`
+          : null,
+        completion_photo_url: detail.task.completion_photo_url ?? '',
+      }
+    : null;
 
   return (
     <div className="gw-stack">
       {err && <div className="gw-alert red">{err}</div>}
       {msg && <div className="gw-alert green">{msg}</div>}
-      <section className="gw-card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-            alignItems: 'center',
-          }}
-        >
-          <h2 style={{ margin: 0 }}>مهام اليوم</h2>
-          <input
-            className="gw-date-input"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            style={{ maxWidth: 200 }}
-          />
-        </div>
-        {loading ? (
-          <p className="gw-note">جارٍ تحميل المهام…</p>
-        ) : tasks.length === 0 ? (
-          <div className="gw-empty">لا توجد مهام مجدولة في هذا اليوم.</div>
-        ) : (
-          Object.entries(grouped).map(([label, clusterTasks]) => (
-            <div key={label} className="gw-cluster">
-              <h3 style={{ margin: '0 0 10px' }}>📍 {label}</h3>
-              {clusterTasks.map((t) => (
-                <article
-                  key={t.task_id}
-                  className={`gw-subcard gw-task ${selectedTaskId === t.task_id ? 'selected' : ''}`}
-                  style={{ marginBottom: 10 }}
-                  onClick={() => {
-                    void openTask(t.task_id);
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <strong>{t.make_model}</strong>
-                    <span className="gw-note">#{t.task_id}</span>
-                    {badge(t.status)}
-                    {t.has_complaint && <span className="gw-badge red">تنبيه: يوجد شكوى على هذه السيارة</span>}
-                  </div>
-                  <div className="gw-note" style={{ marginTop: 6 }}>
-                    اللوحة: {t.license_plate} • العميل: {t.customer_name} • الغسيل:{' '}
-                    {t.wash_type === 'dry' ? 'جاف' : 'مياه'}
-                  </div>
-                  <div className="gw-note">العنوان: {t.location_notes || '—'}</div>
-                </article>
-              ))}
-            </div>
-          ))
-        )}
-      </section>
+
+      <WorkerTasksScreen
+        initialDate={date}
+        tasks={taskSummaries}
+        selectedTaskId={selectedTaskId}
+        onSelectTask={(taskId) => {
+          void openTask(taskId);
+        }}
+        onDateChange={(next) => setDate(next)}
+        loading={loading}
+      />
 
       {loadingDetail && (
-        <section className="gw-card">
-          <p className="gw-note">جارٍ تحميل تفاصيل المهمة…</p>
-        </section>
+        <div
+          dir="rtl"
+          className="w-full max-w-[390px] rounded-[16px] bg-[#1C1C22] border border-dashed border-[rgba(212,175,55,0.32)] p-4 text-center"
+          style={{ fontFamily: "'Cairo', 'Tajawal', sans-serif" }}
+        >
+          <p className="text-[13px] font-semibold text-[#B5AE9A] leading-relaxed">
+            جارٍ تحميل تفاصيل المهمة…
+          </p>
+        </div>
       )}
 
-      {detail && !loadingDetail && (
-        <section className="gw-card">
-          <h2 style={{ marginTop: 0 }}>تفاصيل غسلة السيارة #{detail.task.id}</h2>
-          {detail.complaint_alert.has_complaint && (
-            <div className="gw-alert red">
-              تنبيه: توجد شكوى نشطة على هذه السيارة — راجع التفاصيل قبل بدء الغسيل.
-            </div>
-          )}
-          <div className="gw-kv">
-            <b>العربية</b>
-            <span>
-              {detail.vehicle.make_model} — {detail.vehicle.license_plate}
-            </span>
-            <b>العميل</b>
-            <span>
-              {detail.customer.full_name} ({detail.customer.phone_number})
-            </span>
-            <b>العنوان</b>
-            <span>{detail.vehicle.location_notes || '—'}</span>
-            <b>الغسيل</b>
-            <span>{detail.vehicle.wash_type === 'dry' ? 'جاف' : 'مياه'}</span>
-            <b>الحالة</b>
-            <span>{detail.task.status === 'completed' ? 'مكتمل' : 'قيد الانتظار'}</span>
-          </div>
-          {detail.google_maps_url && (
-            <a
-              className="gw-btn gw-btn-outline"
-              style={{ display: 'inline-block', marginTop: 12, textDecoration: 'none' }}
-              href={detail.google_maps_url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              فتح الموقع في خرائط جوجل
-            </a>
-          )}
-          <div style={{ marginTop: 14 }}>
-            <button className="gw-btn gw-btn-outline" onClick={takePhoto}>
-              📷 التقاط صورة الإتمام
-            </button>
-            <label className="gw-btn gw-btn-outline" style={{ marginInlineStart: 8 }}>
-              اختيار صورة
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={onFilePhoto}
-                style={{ display: 'none' }}
-              />
-            </label>
-            {photo && <p className="gw-note">تم التقاط الصورة ✓</p>}
-          </div>
-          {photo && <img src={photo} alt="صورة الإتمام" className="gw-photo" style={{ marginTop: 12 }} />}
-          <button
-            className="gw-btn gw-btn-gold gw-btn-block"
-            style={{ marginTop: 12 }}
-            onClick={finish}
-            disabled={saving || !photo}
-          >
-            {saving ? 'جارٍ الحفظ…' : 'إتمام المهمة'}
-          </button>
-        </section>
+      {detailView && !loadingDetail && (
+        <WorkerTaskDetailScreen
+          task={detailView}
+          photoUrl={photo}
+          onTakePhoto={() => {
+            void takePhoto();
+          }}
+          onFilePhoto={onFilePhoto}
+          onCompleteTask={(payload) => {
+            void finish(payload);
+          }}
+          saving={saving}
+        />
       )}
     </div>
   );
