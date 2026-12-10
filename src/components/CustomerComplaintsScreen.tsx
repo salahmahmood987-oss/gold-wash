@@ -62,9 +62,9 @@ export default function CustomerComplaintsScreen({
     >
       <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]">
         <div className="pb-3 mb-3 border-b border-[rgba(212,175,55,0.18)]">
-          <h1 className="text-[20px] font-black text-[#D4AF37] flex items-center gap-2">
-            <MessageSquareWarning className="w-5 h-5" />
-            <span>تقديم شكوى</span>
+          <h1 className="text-[20px] font-black text-[#F7F4EB] flex items-center gap-2">
+            <MessageSquareWarning className="w-5 h-5 text-[#D4AF37]" />
+            <span>تقديم شكوى أو ملاحظة</span>
           </h1>
         </div>
 
@@ -81,7 +81,7 @@ export default function CustomerComplaintsScreen({
               <label className="flex flex-col gap-1.5">
                 <span className="text-[13px] font-bold text-[#F7F4EB] inline-flex items-center gap-1.5">
                   <Car className="w-4 h-4 text-[#D4AF37]" />
-                  <span>السيارة</span>
+                  <span>اختر السيارة</span>
                 </span>
                 <select
                   value={selectedCarId}
@@ -110,6 +110,9 @@ export default function CustomerComplaintsScreen({
                     </option>
                   ))}
                 </select>
+                <span className="text-[12px] font-semibold text-[#B5AE9A]">
+                  غسيل سيئ / غسلة فائتة / مشكلة ركنة / أخرى
+                </span>
               </label>
 
               <label className="flex flex-col gap-1.5">
@@ -118,11 +121,16 @@ export default function CustomerComplaintsScreen({
                   rows={3}
                   value={details}
                   onChange={(e) => setDetails(e.target.value)}
-                  placeholder="اكتب تفاصيل الشكوى..."
+                  placeholder="اكتب تفاصيل الشكوى والملاحظات هنا بوضوح…"
                   required
                   className="w-full rounded-[12px] bg-[#0B0B0D] text-[#F7F4EB] placeholder-[#B5AE9A]/60 text-[16px] font-semibold px-3.5 py-2.5 border border-[rgba(212,175,55,0.32)] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] focus:outline-none focus:border-[#D4AF37]"
                 />
               </label>
+            </div>
+
+            <div className="rounded-[12px] bg-[#D4AF37]/10 border border-[rgba(212,175,55,0.28)] px-3 py-2.5 text-[13px] font-semibold text-[#F5D77F] leading-relaxed flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-[#D4AF37] mt-0.5" />
+              <span>سيتم مراجعة الشكوى فورًا من قبل المشرف والمتابعة معك.</span>
             </div>
 
             <button

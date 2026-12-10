@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
-  Car,
   CheckCircle2,
   Clock,
   Droplets,
@@ -64,7 +63,7 @@ export function WorkerTasksScreen({
       <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]">
         {/* العنوان ومنتقي التاريخ */}
         <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[rgba(212,175,55,0.18)]">
-          <h1 className="text-[20px] font-black text-[#D4AF37]">مهام اليوم</h1>
+          <h1 className="text-[20px] font-black text-[#F7F4EB]">مهام اليوم</h1>
 
           <label className="relative rounded-[12px] bg-[#0B0B0D] border border-[rgba(212,175,55,0.35)] px-3 py-1.5 text-[13px] font-bold text-[#F5D77F] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] inline-flex items-center gap-1.5 cursor-pointer">
             <Calendar className="w-4 h-4 text-[#D4AF37] shrink-0" />
@@ -93,45 +92,38 @@ export function WorkerTasksScreen({
         ) : (
           <div className="flex flex-col gap-3">
             {Object.entries(clusters).map(([clusterId, clusterTasks]) => (
-              <div
-                key={clusterId}
-                className="rounded-[16px] bg-[#141418] border border-[rgba(212,175,55,0.24)] p-3 flex flex-col gap-2.5 shadow-[0_6px_16px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.04)]"
-              >
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[rgba(212,175,55,0.15)]">
-                  <div className="text-[16px] font-bold text-[#F5D77F] flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                    <span>
-                      {clusterId === 'unassigned' ? 'بدون نطاق محدد' : `نطاق رقم #${clusterId}`}
-                    </span>
-                  </div>
-                  <span className="rounded-[12px] px-2 py-0.5 text-[12px] font-bold text-[#B5AE9A] bg-[#1C1C22] border border-[rgba(212,175,55,0.22)]">
-                    {clusterTasks.length}
+              <div key={clusterId} className="flex flex-col gap-2.5">
+                <div className="text-[16px] font-bold text-[#F5D77F] flex items-center gap-1.5 pt-1">
+                  <MapPin className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                  <span>
+                    {clusterId === 'unassigned' ? 'بدون نطاق محدد' : `نطاق رقم #${clusterId}`}
                   </span>
                 </div>
 
                 {clusterTasks.map((task) => {
                   const isCompleted = task.status === 'completed';
                   const isSelected = selectedTaskId === task.task_id;
-                  const washLabel = task.wash_type === 'water' ? 'غسيل مياه' : 'غسيل جاف';
+                  const washLabel = task.wash_type === 'water' ? 'مياه' : 'جاف';
 
                   return (
                     <button
                       key={task.task_id}
                       type="button"
                       onClick={() => onSelectTask(task.task_id)}
-                      className={`w-full text-right rounded-[16px] p-3 border transition-all flex flex-col gap-2 cursor-pointer ${
+                      className={`w-full text-right rounded-[16px] p-3.5 border transition-all flex flex-col gap-2 cursor-pointer ${
                         isSelected
                           ? 'bg-gradient-to-b from-[#23232B] to-[#19191F] border-[#D4AF37] shadow-[0_5px_0_#7A5E10,0_10px_20px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(245,215,127,0.28)]'
                           : 'bg-[#1C1C22] border-[rgba(212,175,55,0.25)] shadow-[0_4px_0_#070709,0_6px_14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.05)] active:translate-y-[3px]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="text-[16px] font-bold text-[#F7F4EB] flex items-center gap-1.5">
-                          <Car className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                          <span>
-                            {task.make_model}{' '}
-                            <span className="text-[#D4AF37] font-black">#{task.task_id}</span>
-                          </span>
+                        <div>
+                          <div className="text-[18px] font-black text-[#F7F4EB] leading-snug">
+                            مهمة <span className="text-[#D4AF37]">#{task.task_id}</span>
+                          </div>
+                          <div className="text-[13px] font-semibold text-[#B5AE9A] mt-0.5">
+                            {task.make_model}
+                          </div>
                         </div>
 
                         <span
@@ -157,7 +149,7 @@ export function WorkerTasksScreen({
                         </div>
                       )}
 
-                      <div className="rounded-[12px] bg-[#141418] border border-[rgba(212,175,55,0.15)] p-2.5 text-[13px] font-semibold text-[#B5AE9A] flex flex-col gap-1">
+                      <div className="text-[13px] font-semibold text-[#B5AE9A] flex flex-col gap-1.5 border-t border-[rgba(212,175,55,0.12)] pt-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span>
                             اللوحة:{' '}
@@ -165,7 +157,7 @@ export function WorkerTasksScreen({
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#F5D77F] font-bold">
                             <Droplets className="w-3.5 h-3.5 text-[#D4AF37]" />
-                            <span>{washLabel}</span>
+                            <span>نوع الغسيل: {washLabel}</span>
                           </span>
                         </div>
 
@@ -190,6 +182,10 @@ export function WorkerTasksScreen({
                 })}
               </div>
             ))}
+
+            <div className="rounded-[16px] bg-[#1C1C22] border border-[rgba(212,175,55,0.28)] px-4 py-3 text-center text-[14px] font-bold text-[#B5AE9A] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              إجمالي مهام اليوم: {tasks.length.toLocaleString('ar-EG')}
+            </div>
           </div>
         )}
       </section>

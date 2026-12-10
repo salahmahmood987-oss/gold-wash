@@ -62,8 +62,8 @@ export default function CustomerCarsScreen({
     >
       <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]">
         <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[rgba(212,175,55,0.18)]">
-          <h1 className="text-[20px] font-black text-[#D4AF37] flex items-center gap-2">
-            <Car className="w-5 h-5" />
+          <h1 className="text-[20px] font-black text-[#F7F4EB] flex items-center gap-2">
+            <Car className="w-5 h-5 text-[#D4AF37]" />
             <span>عربياتي</span>
           </h1>
           <span className="rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#F5D77F] bg-[#1C1C22] border border-[rgba(212,175,55,0.32)]">
@@ -124,13 +124,13 @@ export default function CustomerCarsScreen({
 
                     <div className="flex flex-wrap gap-x-3 gap-y-1">
                       <span>
-                        التكرار:{' '}
+                        عدد الغسلات:{' '}
                         <strong className="text-[#F7F4EB] font-bold">
-                          {car.weekly_frequency}× أسبوعيًا
+                          {car.weekly_frequency} × أسبوعياً
                         </strong>
                       </span>
                       <span>
-                        الأيام:{' '}
+                        أيام الغسيل:{' '}
                         <strong className="text-[#F7F4EB] font-bold">
                           {car.preferred_days.join('، ')}
                         </strong>
@@ -141,13 +141,24 @@ export default function CustomerCarsScreen({
                   {car.location_notes && (
                     <div className="rounded-[12px] bg-[#141418] border border-[rgba(212,175,55,0.2)] border-r-4 border-r-[#D4AF37] px-3 py-2 text-[13px] font-semibold text-[#F7F4EB] flex items-start gap-1.5">
                       <MapPin className="w-4 h-4 shrink-0 text-[#D4AF37] mt-0.5" />
-                      <span>{car.location_notes}</span>
+                      <span>العنوان: {car.location_notes}</span>
                     </div>
                   )}
                 </article>
               );
             })}
           </div>
+        )}
+
+        {cars.length > 0 && (
+          <button
+            type="button"
+            onClick={onAddFirstCar}
+            className="mt-3 w-full rounded-[12px] py-3 px-4 text-[16px] font-black text-[#0B0B0D] bg-gradient-to-b from-[#F5D77F] via-[#D4AF37] to-[#C9A227] border border-[#F5D77F]/60 shadow-[0_5px_0_#7A5E10,0_10px_20px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.55)] active:translate-y-[4px] active:bg-gradient-to-b active:from-[#C9A227] active:to-[#9E7C16] active:shadow-[0_1px_0_#7A5E10,0_4px_10px_rgba(0,0,0,0.8),inset_0_2px_6px_rgba(0,0,0,0.45)] transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <PlusCircle className="w-5 h-5" />
+            <span>إضافة عربية جديدة</span>
+          </button>
         )}
       </section>
     </div>

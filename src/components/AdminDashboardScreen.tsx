@@ -21,6 +21,7 @@ export type AdminDashboardTab = 'tasks' | 'complaints' | 'users';
 export interface AdminDashboardTask {
   id: number;
   car: string;
+  license_plate?: string;
   date: string;
   cluster_id: number | null;
   customer: string;
@@ -186,10 +187,13 @@ export function AdminDashboardScreen({
       style={{ fontFamily: "'Cairo', 'Tajawal', sans-serif" }}
     >
       {/* كارت تسجيل عامل غسيل جديد */}
-      <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]">
+      <section
+        id="gw-admin-register"
+        className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]"
+      >
         <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[rgba(212,175,55,0.18)]">
-          <h1 className="text-[20px] font-black text-[#D4AF37] flex items-center gap-2">
-            <UserPlus className="w-5 h-5" />
+          <h1 className="text-[18px] font-black text-[#D4AF37] flex items-center gap-2">
+            <UserPlus className="w-5 h-5 shrink-0" />
             <span>تسجيل عامل غسيل جديد</span>
           </h1>
           <span className="rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#F5D77F] bg-[#1C1C22] border border-[rgba(212,175,55,0.32)] inline-flex items-center gap-1">
@@ -206,7 +210,7 @@ export function AdminDashboardScreen({
                 type="text"
                 value={workerName}
                 onChange={(e) => setWorkerName(e.target.value)}
-                placeholder="اسم العامل"
+                placeholder="أحمد محمد محمود"
                 required
                 className="w-full rounded-[12px] bg-[#0B0B0D] text-[#F7F4EB] placeholder-[#B5AE9A]/60 text-[16px] font-bold px-3.5 py-2.5 border border-[rgba(212,175,55,0.32)] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] focus:outline-none focus:border-[#D4AF37]"
               />
@@ -219,7 +223,7 @@ export function AdminDashboardScreen({
                 dir="ltr"
                 value={workerPhone}
                 onChange={(e) => setWorkerPhone(e.target.value)}
-                placeholder="01xxxxxxxxx"
+                placeholder="01001234567"
                 required
                 className="w-full rounded-[12px] bg-[#0B0B0D] text-[#F7F4EB] placeholder-[#B5AE9A]/60 text-[16px] font-bold px-3.5 py-2.5 text-left border border-[rgba(212,175,55,0.32)] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] focus:outline-none focus:border-[#D4AF37]"
               />
@@ -236,7 +240,10 @@ export function AdminDashboardScreen({
       </section>
 
       {/* كارت التبويبات والبيانات */}
-      <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)] flex flex-col gap-3">
+      <section
+        id="gw-admin-tabs"
+        className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)] flex flex-col gap-3"
+      >
         <div role="tablist" className="grid grid-cols-3 gap-2">
           <button
             type="button"
@@ -250,7 +257,7 @@ export function AdminDashboardScreen({
             }`}
           >
             <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-            <span>المهام</span>
+            <span>المهام [{tasks.length.toLocaleString('ar-EG')}]</span>
           </button>
 
           <button
@@ -323,17 +330,28 @@ export function AdminDashboardScreen({
                     </div>
                   )}
 
-                  <div className="rounded-[12px] bg-[#141418] border border-[rgba(212,175,55,0.16)] p-2.5 text-[13px] font-semibold text-[#B5AE9A] flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      العميل: <strong className="text-[#F7F4EB] font-bold">{task.customer}</strong>
-                    </span>
-                    <span dir="ltr" className="font-bold text-[#F7F4EB]">
-                      {task.date}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-bold text-[#F5D77F]">
-                      <MapPin className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <span>نطاق #{task.cluster_id}</span>
-                    </span>
+                  <div className="rounded-[12px] bg-[#141418] border border-[rgba(212,175,55,0.16)] p-2.5 text-[13px] font-semibold text-[#B5AE9A] flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {task.license_plate && (
+                        <span>
+                          اللوحة:{' '}
+                          <strong className="text-[#F7F4EB] font-bold">{task.license_plate}</strong>
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 font-bold text-[#F5D77F]">
+                        <MapPin className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>النطاق: #{task.cluster_id}</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        العميل:{' '}
+                        <strong className="text-[#F7F4EB] font-bold">{task.customer}</strong>
+                      </span>
+                      <span dir="ltr" className="font-bold text-[#F7F4EB]">
+                        التاريخ: {task.date}
+                      </span>
+                    </div>
                   </div>
                 </article>
               );

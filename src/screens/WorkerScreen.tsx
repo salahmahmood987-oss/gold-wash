@@ -188,6 +188,11 @@ export function WorkerScreen({ user }: { user: User }) {
             void finish(payload);
           }}
           saving={saving}
+          onBack={() => {
+            setSelectedTaskId(null);
+            setDetail(null);
+            setPhoto('');
+          }}
         />
       )}
     </div>

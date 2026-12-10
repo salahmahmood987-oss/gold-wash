@@ -163,3 +163,27 @@ border-radius:14px;padding:18px;background:rgba(255,255,255,.02);
 .gw-update-error{color:#fca5a5;font-size:14px;margin:10px 0 0}
 .gw-update-actions{display:flex;gap:10px;margin-top:16px}
 .gw-update-actions .gw-btn{flex:1}
+
+/* --- شاشة البداية المتحركة (v2.6): صورة splash.jpg خلفية كاملة + حركة CSS فقط --- */
+.gw-splash{position:fixed;inset:0;overflow:hidden;background:#0b0b0d}
+.gw-splash-bg{position:absolute;inset:0;background:url('/splash.jpg') center 18%/cover no-repeat;animation:gw-splash-zoom 12s ease-in-out infinite alternate}
+@keyframes gw-splash-zoom{from{transform:scale(1)}to{transform:scale(1.12)}}
+.gw-splash-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,11,13,.25) 0%,rgba(11,11,13,0) 30%,rgba(11,11,13,0) 55%,rgba(11,11,13,.88) 88%,rgba(11,11,13,.96) 100%)}
+.gw-splash-shine{position:absolute;top:0;bottom:0;width:38%;background:linear-gradient(90deg,transparent,rgba(245,215,127,.14),transparent);transform:translateX(-160%) skewX(-18deg);animation:gw-shine 4.5s ease-in-out infinite}
+@keyframes gw-shine{from{transform:translateX(-160%) skewX(-18deg)}to{transform:translateX(340%) skewX(-18deg)}}
+.gw-bubble{position:absolute;bottom:16%;border-radius:50%;background:radial-gradient(circle at 35% 35%,rgba(255,255,255,.85),rgba(255,255,255,.18) 55%,rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.35);box-shadow:inset 0 0 8px rgba(255,255,255,.25);opacity:0;animation:gw-bubble-rise 6s ease-in infinite}
+@keyframes gw-bubble-rise{0%{transform:translateY(0) scale(.6);opacity:0}15%{opacity:.75}100%{transform:translateY(-150px) scale(1.1);opacity:0}}
+.gw-splash-loader{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:0 24px 44px}
+.gw-splash-ring{width:34px;height:34px;border-radius:50%;border:3px solid rgba(212,175,55,.25);border-top-color:#d4af37;animation:gw-spin 1s linear infinite}
+@keyframes gw-spin{to{transform:rotate(360deg)}}
+.gw-splash-text{font-size:15px;font-weight:800;color:#f7f4eb;text-shadow:0 2px 8px rgba(0,0,0,.9)}
+.gw-splash-dots{display:flex;gap:6px}
+.gw-splash-dots span{width:8px;height:8px;border-radius:50%;background:#d4af37;animation:gw-dot-bounce 1.2s ease-in-out infinite}
+.gw-splash-dots span:nth-child(2){animation-delay:.15s}
+.gw-splash-dots span:nth-child(3){animation-delay:.3s}
+@keyframes gw-dot-bounce{0%,100%{transform:translateY(0);opacity:.45}50%{transform:translateY(-6px);opacity:1}}
+@media (prefers-reduced-motion: reduce){
+.gw-splash-bg,.gw-splash-shine,.gw-bubble,.gw-splash-ring,.gw-splash-dots span{animation:none}
+.gw-splash-ring{border-top-color:rgba(212,175,55,.25)}
+.gw-bubble{display:none}
+}

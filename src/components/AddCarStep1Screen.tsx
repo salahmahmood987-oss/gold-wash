@@ -71,12 +71,13 @@ export default function AddCarStep1Screen({
       <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]">
         {/* مؤشر الخطوات */}
         <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[rgba(212,175,55,0.18)]">
-          <h1 className="text-[20px] font-black text-[#D4AF37] flex items-center gap-2">
-            <Car className="w-5 h-5" />
-            <span>بيانات العربية</span>
+          <h1 className="text-[20px] font-black text-[#F7F4EB] flex items-center gap-2">
+            <Car className="w-5 h-5 text-[#D4AF37]" />
+            <span>إضافة عربية — الخطوة 1 من 2</span>
           </h1>
-          <span className="rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#0B0B0D] bg-[#D4AF37]">
-            الخطوة 1 من 2
+          <span className="shrink-0 rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#0B0B0D] bg-[#D4AF37] inline-flex items-center gap-1">
+            <Car className="w-3.5 h-3.5" />
+            <span>الخطوة 1 من 2: بيانات العربية</span>
           </span>
         </div>
 
@@ -168,12 +169,12 @@ export default function AddCarStep1Screen({
                     onClick={() => toggleDay(day.key)}
                     className={`rounded-[12px] py-2 px-2.5 text-[13px] font-bold border flex items-center justify-between gap-1 transition-all cursor-pointer ${
                       selected
-                        ? 'bg-[#D4AF37]/20 text-[#F5D77F] border-[#D4AF37] shadow-[0_3px_0_#7A5E10,inset_0_1px_0_rgba(245,215,127,0.3)]'
+                        ? 'bg-gradient-to-b from-[#F5D77F] via-[#D4AF37] to-[#C9A227] text-[#0B0B0D] border-[#F5D77F]/60 shadow-[0_3px_0_#7A5E10,inset_0_1px_0_rgba(255,255,255,0.55)]'
                         : 'bg-[#141418] text-[#B5AE9A] border-[rgba(212,175,55,0.25)] shadow-[0_3px_0_#070709] active:translate-y-[2px]'
                     }`}
                   >
                     <span>{day.label}</span>
-                    {selected && <Check className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />}
+                    {selected && <Check className="w-3.5 h-3.5 text-[#0B0B0D] shrink-0" />}
                   </button>
                 );
               })}

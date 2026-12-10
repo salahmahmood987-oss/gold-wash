@@ -3,10 +3,12 @@ import {
   Camera,
   Car,
   CheckCircle2,
+  ChevronRight,
   Clock,
   ExternalLink,
   ImagePlus,
   MapPin,
+  Phone,
   User,
 } from 'lucide-react';
 
@@ -30,6 +32,7 @@ interface WorkerTaskDetailScreenProps {
   onFilePhoto: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onCompleteTask: (payload: { task_id: number; photo_url: string }) => void;
   saving?: boolean;
+  onBack?: () => void;
 }
 
 export function WorkerTaskDetailScreen({
@@ -39,6 +42,7 @@ export function WorkerTaskDetailScreen({
   onFilePhoto,
   onCompleteTask,
   saving = false,
+  onBack,
 }: WorkerTaskDetailScreenProps) {
   const isCompleted = task.status === 'completed';
   const canComplete = Boolean(photoUrl.trim()) && !isCompleted && !saving;
@@ -56,13 +60,27 @@ export function WorkerTaskDetailScreen({
       style={{ fontFamily: "'Cairo', 'Tajawal', sans-serif" }}
     >
       <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)] flex flex-col gap-3">
+        {/* رجوع للمهام */}
+        {onBack && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onBack}
+              className="text-[13px] font-bold text-[#F5D77F] inline-flex items-center gap-0.5 cursor-pointer bg-transparent border-0 p-0"
+            >
+              <span>رجوع للمهام</span>
+              <ChevronRight className="w-4 h-4 text-[#D4AF37]" />
+            </button>
+          </div>
+        )}
+
         {/* العنوان وشارة الحالة */}
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[rgba(212,175,55,0.18)]">
-          <h1 className="text-[20px] font-black text-[#D4AF37]">
+        <div className="flex flex-col items-center gap-2 pb-3 border-b border-[rgba(212,175,55,0.18)]">
+          <h1 className="text-[20px] font-black text-[#F7F4EB] text-center leading-snug">
             تفاصيل غسلة السيارة #{task.task_id}
           </h1>
           <span
-            className={`shrink-0 rounded-[12px] px-2.5 py-1 text-[12px] font-bold border inline-flex items-center gap-1 ${
+            className={`rounded-[12px] px-2.5 py-1 text-[12px] font-bold border inline-flex items-center gap-1 ${
               isCompleted
                 ? 'text-[#22C55E] bg-[#22C55E]/15 border-[#22C55E]/50'
                 : 'text-[#F5D77F] bg-[#D4AF37]/15 border-[#D4AF37]/50'
@@ -102,12 +120,17 @@ export function WorkerTaskDetailScreen({
               <User className="w-4 h-4 text-[#D4AF37]" />
               <span>العميل</span>
             </span>
-            <div className="text-left">
-              <div className="font-bold text-[#F7F4EB]">{task.customer_name}</div>
-              <div dir="ltr" className="font-bold text-[#F5D77F]">
-                {task.customer_phone}
-              </div>
-            </div>
+            <strong className="font-bold text-[#F7F4EB] text-left">{task.customer_name}</strong>
+          </div>
+
+          <div className="flex items-start justify-between gap-2 pb-2 border-b border-[rgba(212,175,55,0.14)]">
+            <span className="text-[#B5AE9A] font-semibold inline-flex items-center gap-1.5 shrink-0">
+              <Phone className="w-4 h-4 text-[#D4AF37]" />
+              <span>رقم الهاتف</span>
+            </span>
+            <strong dir="ltr" className="font-bold text-[#F5D77F] text-left">
+              {task.customer_phone}
+            </strong>
           </div>
 
           <div className="flex items-start justify-between gap-2 pb-2 border-b border-[rgba(212,175,55,0.14)]">
@@ -148,6 +171,9 @@ export function WorkerTaskDetailScreen({
 
         {/* تصوير وإتمام المهمة */}
         <form onSubmit={handleComplete} className="flex flex-col gap-3">
+          <div className="text-[15px] font-bold text-[#F7F4EB] text-center">
+            إثبات إتمام الغسيل (مطلوب صورة)
+          </div>
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -171,13 +197,17 @@ export function WorkerTaskDetailScreen({
             </label>
           </div>
 
-          {photoUrl && (
+          {photoUrl ? (
             <div className="rounded-[16px] overflow-hidden bg-[#1C1C22] border border-[rgba(212,175,55,0.35)] p-2 shadow-[0_6px_16px_rgba(0,0,0,0.7)]">
               <img
                 src={photoUrl}
                 alt="صورة إتمام الغسلة"
                 className="w-full max-h-48 object-cover rounded-[12px]"
               />
+            </div>
+          ) : (
+            <div className="rounded-[16px] border border-dashed border-[rgba(212,175,55,0.4)] bg-[#141418] p-4 text-center text-[13px] font-semibold text-[#B5AE9A]">
+              الرجاء تصوير السيارة بعد إتمام الغسيل
             </div>
           )}
 
@@ -186,7 +216,7 @@ export function WorkerTaskDetailScreen({
             disabled={!canComplete}
             className="w-full rounded-[12px] py-3.5 px-4 text-[16px] font-black text-[#0B0B0D] bg-gradient-to-b from-[#F5D77F] via-[#D4AF37] to-[#C9A227] border border-[#F5D77F]/60 shadow-[0_5px_0_#7A5E10,0_10px_20px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.55)] active:translate-y-[4px] active:bg-gradient-to-b active:from-[#C9A227] active:to-[#9E7C16] active:shadow-[0_1px_0_#7A5E10] disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none disabled:active:translate-y-0 transition-all cursor-pointer"
           >
-            {saving ? 'جارٍ الحفظ…' : 'إتمام المهمة'}
+            {saving ? 'جارٍ الحفظ…' : 'إتمام المهمة ✓'}
           </button>
         </form>
       </section>

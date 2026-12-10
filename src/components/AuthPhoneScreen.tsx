@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Phone, Sparkles, User } from 'lucide-react';
+import { Phone, User } from 'lucide-react';
 
 type AuthPhoneScreenProps = {
   initialName?: string;
@@ -27,15 +27,22 @@ export default function AuthPhoneScreen({
       className="w-full max-w-[390px] flex flex-col justify-center gap-3"
       style={{ fontFamily: "'Cairo', 'Tajawal', sans-serif" }}
     >
+      {/* شعار التطبيق في المنتصف فوق الكارت */}
+      <div className="flex flex-col items-center gap-1 text-center pt-2">
+        <img
+          src="/gold-wash-logo-mark.png"
+          alt="Gold Wash"
+          className="w-16 h-16 rounded-[16px] object-cover"
+        />
+        <div className="text-[24px] font-black leading-tight text-[#D4AF37]">Gold Wash</div>
+        <div className="text-[13px] font-normal text-[#B5AE9A]">غسيل سيارات متنقل</div>
+      </div>
+
       <div className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(245,215,127,0.22)]">
         {/* رأس الشاشة */}
         <div className="pb-4 mb-4 border-b border-[rgba(212,175,55,0.18)]">
-          <div className="inline-flex items-center gap-1.5 rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#F5D77F] bg-[#1C1C22] border border-[rgba(212,175,55,0.32)] mb-2.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>Gold Wash</span>
-          </div>
-          <h1 className="text-[20px] font-black leading-snug text-[#F7F4EB]">
-            أهلاً بك في <span className="text-[#D4AF37]">Gold Wash</span>
+          <h1 className="text-[20px] font-black leading-snug text-[#D4AF37]">
+            أهلاً بك في Gold Wash
           </h1>
           <p className="text-[13px] font-normal leading-relaxed text-[#B5AE9A] mt-1">
             سجّل دخولك برقم موبايلك لمتابعة غسيل عربيتك
@@ -51,9 +58,8 @@ export default function AuthPhoneScreen({
             >
               <span className="inline-flex items-center gap-1.5">
                 <User className="w-4 h-4 text-[#D4AF37]" />
-                <span>الاسم</span>
+                <span>الاسم الكامل (للتسجيل لأول مرة)</span>
               </span>
-              <span className="text-[12px] font-semibold text-[#B5AE9A]">للتسجيل لأول مرة</span>
             </label>
             <input
               id="gw-auth-name"

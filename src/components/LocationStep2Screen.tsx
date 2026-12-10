@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, MapPin, Navigation } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, MapPin, Navigation } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -141,14 +141,14 @@ export default function LocationStep2Screen({
       <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)]">
         <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[rgba(212,175,55,0.18)]">
           <div>
-            <h1 className="text-[20px] font-black text-[#D4AF37] flex items-center gap-2">
-              <MapPin className="w-5 h-5" />
-              <span>موقع الركنة</span>
+            <h1 className="text-[20px] font-black text-[#F7F4EB] flex items-center gap-2">
+              <MapPin className="w-5 h-5 text-[#D4AF37]" />
+              <span>تحديد موقع الركنة — الخطوة 2 من 2</span>
             </h1>
             <p className="text-[13px] font-normal text-[#B5AE9A] mt-0.5">{carLabel}</p>
           </div>
-          <span className="rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#0B0B0D] bg-[#D4AF37]">
-            الخطوة 2 من 2
+          <span className="shrink-0 rounded-[12px] px-2.5 py-1 text-[12px] font-bold text-[#0B0B0D] bg-[#D4AF37]">
+            الخطوة 2 من 2: موقع الركنة
           </span>
         </div>
 
@@ -159,22 +159,17 @@ export default function LocationStep2Screen({
               type="button"
               onClick={onGpsClick}
               disabled={gpsBusy}
-              className={`w-full rounded-[12px] py-3.5 px-4 text-[16px] font-black border transition-all inline-flex items-center justify-center gap-2 cursor-pointer ${
-                locationSet
-                  ? 'bg-[#22C55E]/20 text-[#22C55E] border-[#22C55E] shadow-[0_5px_0_#115E2B,0_10px_20px_rgba(0,0,0,0.75)] active:translate-y-[4px]'
-                  : 'text-[#0B0B0D] bg-gradient-to-b from-[#F5D77F] via-[#D4AF37] to-[#C9A227] border border-[#F5D77F]/60 shadow-[0_5px_0_#7A5E10,0_10px_20px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.55)] active:translate-y-[4px] active:bg-gradient-to-b active:from-[#C9A227] active:to-[#9E7C16] active:shadow-[0_1px_0_#7A5E10]'
-              }`}
+              className="w-full rounded-[12px] py-3.5 px-4 text-[16px] font-black border transition-all inline-flex flex-col items-center justify-center gap-0.5 cursor-pointer text-[#0B0B0D] bg-gradient-to-b from-[#F5D77F] via-[#D4AF37] to-[#C9A227] border border-[#F5D77F]/60 shadow-[0_5px_0_#7A5E10,0_10px_20px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.55)] active:translate-y-[4px] active:bg-gradient-to-b active:from-[#C9A227] active:to-[#9E7C16] active:shadow-[0_1px_0_#7A5E10]"
             >
-              {locationSet ? (
-                <>
-                  <CheckCircle2 className="w-5 h-5" />
-                  <span>تم تحديد موقعك ✓</span>
-                </>
-              ) : (
-                <>
-                  <Navigation className="w-5 h-5" />
-                  <span>📍 تحديد موقعي الآن</span>
-                </>
+              <span className="inline-flex items-center gap-2">
+                <Navigation className="w-5 h-5" />
+                <span>تحديد موقعي الآن عبر GPS</span>
+              </span>
+              {locationSet && (
+                <span className="inline-flex items-center gap-1 text-[13px] font-bold text-[#15803d]">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>تم تحديد موقعك بدقة ✓</span>
+                </span>
               )}
             </button>
 
@@ -280,7 +275,7 @@ export default function LocationStep2Screen({
             disabled={!locationSet}
             className="mt-1 w-full rounded-[12px] py-3 px-4 text-[16px] font-black text-[#0B0B0D] bg-gradient-to-b from-[#F5D77F] via-[#D4AF37] to-[#C9A227] border border-[#F5D77F]/60 shadow-[0_5px_0_#7A5E10,0_10px_20px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.55)] active:translate-y-[4px] active:bg-gradient-to-b active:from-[#C9A227] active:to-[#9E7C16] active:shadow-[0_1px_0_#7A5E10] disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none disabled:active:translate-y-0 transition-all cursor-pointer"
           >
-            حفظ الموقع
+            حفظ الموقع وتأكيد الطلب
           </button>
 
           <button
@@ -288,8 +283,8 @@ export default function LocationStep2Screen({
             onClick={onBackToStep1}
             className="w-full rounded-[12px] py-2.5 px-4 text-[13px] font-bold text-[#F7F4EB] bg-gradient-to-b from-[#1C1C22] to-[#141418] border border-[rgba(212,175,55,0.32)] shadow-[0_4px_0_#070709,0_6px_14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[3px] active:bg-[#141418] active:shadow-[0_1px_0_#070709] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <ArrowRight className="w-4 h-4 text-[#D4AF37]" />
             <span>رجوع لبيانات العربية</span>
+            <ChevronLeft className="w-4 h-4 text-[#D4AF37]" />
           </button>
         </form>
       </section>

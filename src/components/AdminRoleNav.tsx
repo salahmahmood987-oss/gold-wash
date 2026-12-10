@@ -27,6 +27,9 @@ export function AdminRoleNav({ activeView = 'admin', onSelectView = () => {} }: 
       className="w-full max-w-[390px] h-fit"
       style={{ fontFamily: "'Cairo', 'Tajawal', sans-serif" }}
     >
+      <h2 className="text-[18px] font-black text-[#F7F4EB] text-center mb-2">
+        شريط تبديل الأدوار
+      </h2>
       <nav
         aria-label="تبديل واجهة المشرف"
         className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] to-[#141418] border border-[rgba(212,175,55,0.32)] p-1.5 shadow-[0_10px_22px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(245,215,127,0.2)] grid grid-cols-3 gap-1.5"
@@ -55,6 +58,9 @@ export function AdminRoleNav({ activeView = 'admin', onSelectView = () => {} }: 
           );
         })}
       </nav>
+      <p className="text-[13px] font-semibold text-[#B5AE9A] text-center mt-2">
+        تبديل واجهة العرض الحالية
+      </p>
     </div>
   );
 }

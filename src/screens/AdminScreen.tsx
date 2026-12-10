@@ -33,6 +33,7 @@ function mapTask(t: AdminTask): AdminDashboardTask {
   return {
     id: t.id,
     car: t.make_model,
+    license_plate: t.license_plate,
     date: t.task_date,
     cluster_id: t.cluster_id,
     customer: t.customer_name,
@@ -155,6 +156,67 @@ export function AdminScreen() {
         <div className="rounded-[12px] bg-[#22C55E]/15 border border-[#22C55E]/50 px-3 py-2 text-[13px] font-bold text-[#86EFAC]">
           {msg}
         </div>
+      )}
+
+      {/* إحصائيات لوحة الإدارة + روابط سريعة (من صورة شريط الأدوار) — أرقام حقيقية */}
+      {!loading && (
+        <section className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(245,215,127,0.22)] flex flex-col gap-3">
+          <h2 className="text-[17px] font-black text-[#D4AF37]">إحصائيات لوحة الإدارة</h2>
+          <div className="grid grid-cols-2 gap-2 text-[13px] font-semibold text-[#B5AE9A]">
+            <span>
+              المهام الجارية:{' '}
+              <strong className="text-[#F5D77F] font-black">
+                {tasks.filter((t) => t.status === 'pending').length.toLocaleString('ar-EG')}
+              </strong>
+            </span>
+            <span>
+              الشكاوى النشطة:{' '}
+              <strong className="text-[#F5D77F] font-black">
+                {complaints
+                  .filter((c) => c.status === 'open' || c.status === 'in_progress')
+                  .length.toLocaleString('ar-EG')}
+              </strong>
+            </span>
+            <span>
+              العمال المتواجدون:{' '}
+              <strong className="text-[#F5D77F] font-black">
+                {users.filter((u) => u.role === 'worker').length.toLocaleString('ar-EG')}
+              </strong>
+            </span>
+            <span>
+              العملاء النشطون:{' '}
+              <strong className="text-[#F5D77F] font-black">
+                {users.filter((u) => u.role === 'customer').length.toLocaleString('ar-EG')}
+              </strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              document.getElementById('gw-admin-register')?.scrollIntoView({ behavior: 'smooth' })
+            }
+            className="w-full rounded-[12px] py-2.5 px-4 text-[13px] font-bold text-[#F7F4EB] bg-gradient-to-b from-[#1C1C22] to-[#141418] border border-[rgba(212,175,55,0.32)] shadow-[0_4px_0_#070709,0_6px_14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[3px] transition-all inline-flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <span className="text-[#D4AF37]">👤</span>
+              <span>تسجيل عامل جديد</span>
+            </span>
+            <span className="text-[#D4AF37]">↗</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              document.getElementById('gw-admin-tabs')?.scrollIntoView({ behavior: 'smooth' })
+            }
+            className="w-full rounded-[12px] py-2.5 px-4 text-[13px] font-bold text-[#F7F4EB] bg-gradient-to-b from-[#1C1C22] to-[#141418] border border-[rgba(212,175,55,0.32)] shadow-[0_4px_0_#070709,0_6px_14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[3px] transition-all inline-flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <span className="text-[#D4AF37]">◉</span>
+              <span>استعراض المهام الجارية</span>
+            </span>
+            <span className="text-[#D4AF37]">‹</span>
+          </button>
+        </section>
       )}
 
       <AdminDashboardScreen

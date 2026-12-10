@@ -39,6 +39,14 @@ export function App() {
   const [role, setRole] = useState<'customer' | 'worker' | 'admin'>('customer');
   const [loading, setLoading] = useState(true);
 
+  // شاشة البداية تظهر ثانية ونصف على الأقل — عشان الصورة المتحركة
+  // (راجل بيغسل العربية) تبان فعلاً أثناء فتح التطبيق، مش مجرد ومضة.
+  const [minSplashDone, setMinSplashDone] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setMinSplashDone(true), 1500);
+    return () => clearTimeout(t);
+  }, []);
+
   // فحص التحديثات (v2.1.0 — زي Top Service و ind toktok): عند الفتح بنفحص
   // version.json، ولو فيه إصدار أحدث بيظهر مودال "يوجد تحديث جديد" بزر تحديث
   // جوّه التطبيق. التحديث عمره ما يكون إجباري.
@@ -277,16 +285,24 @@ export function App() {
     }
   };
 
-  if (loading)
+  if (loading || !minSplashDone)
     return (
-      <div
-        dir="rtl"
-        className="min-h-screen bg-[#0B0B0D] text-[#F7F4EB] flex justify-center p-4"
-        style={{ fontFamily: "'Cairo','Tajawal',sans-serif" }}
-      >
-        <div className="w-full max-w-[390px] flex flex-col justify-center gap-3">
-          <div className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] to-[#141418] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.8)] text-center text-[16px] font-bold text-[#F7F4EB]">
-            جارٍ التحميل…
+      <div dir="rtl" className="gw-splash" style={{ fontFamily: "'Cairo','Tajawal',sans-serif" }}>
+        <div className="gw-splash-bg" aria-hidden="true" />
+        <div className="gw-splash-shade" aria-hidden="true" />
+        <div className="gw-splash-shine" aria-hidden="true" />
+        <span className="gw-bubble" style={{ left: '18%', width: 14, height: 14, animationDuration: '5s', animationDelay: '0s' }} aria-hidden="true" />
+        <span className="gw-bubble" style={{ left: '38%', width: 10, height: 10, animationDuration: '6.5s', animationDelay: '1.2s' }} aria-hidden="true" />
+        <span className="gw-bubble" style={{ left: '55%', width: 18, height: 18, animationDuration: '7s', animationDelay: '0.6s' }} aria-hidden="true" />
+        <span className="gw-bubble" style={{ left: '70%', width: 11, height: 11, animationDuration: '5.5s', animationDelay: '2s' }} aria-hidden="true" />
+        <span className="gw-bubble" style={{ left: '84%', width: 15, height: 15, animationDuration: '6s', animationDelay: '0.3s' }} aria-hidden="true" />
+        <div className="gw-splash-loader">
+          <div className="gw-splash-ring" aria-hidden="true" />
+          <div className="gw-splash-text">جارٍ تحميل حسابك…</div>
+          <div className="gw-splash-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
           </div>
         </div>
       </div>

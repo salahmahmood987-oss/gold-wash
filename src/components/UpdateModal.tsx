@@ -8,8 +8,8 @@ type UpdateModalProps = {
 };
 
 export default function UpdateModal({
-  version = 'v2.5.0',
-  notes = 'تصميم جديد كامل وهيكلة جديدة',
+  version = 'v2.6.0',
+  notes = 'تصميم جديد كامل 🎨',
   onUpdateNow = () => {},
   onLater = () => {},
 }: UpdateModalProps) {

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
-import { ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Info } from 'lucide-react';
 
 type AuthOtpScreenProps = {
   phone?: string;
@@ -43,26 +43,37 @@ export default function AuthOtpScreen({
       className="w-full max-w-[390px] flex flex-col justify-center gap-3"
       style={{ fontFamily: "'Cairo', 'Tajawal', sans-serif" }}
     >
+      {/* هيدر مضغوط: علامة الماسة + اسم التطبيق */}
+      <div className="flex items-center justify-center gap-2 pt-2">
+        <img
+          src="/gold-wash-logo-mark.png"
+          alt=""
+          className="w-5 h-5 rounded-[6px] object-cover"
+        />
+        <span className="text-[14px] font-bold text-[#D4AF37]">Gold Wash</span>
+        <span className="text-[13px] text-[#B5AE9A]">• غسيل سيارات متنقل</span>
+      </div>
+
       <div className="rounded-[16px] bg-gradient-to-b from-[#1C1C22] via-[#141418] to-[#111115] border border-[rgba(212,175,55,0.32)] p-4 shadow-[0_14px_28px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(245,215,127,0.22)]">
         {/* بانر أخضر يوضح إرسال الكود مع مسافة واضحة قبل الرقم */}
         <div className="rounded-[16px] bg-[#22C55E]/15 border border-[#22C55E]/60 px-3.5 py-2.5 mb-3 shadow-[0_4px_12px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(34,197,94,0.25)] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0 text-[#22C55E]" />
           <p className="text-[13px] font-bold text-[#F7F4EB] leading-snug">
-            أرسلنا كوداً إلى الرقم{' '}
+            تم إرسال كود إلى الرقم{' '}
             <span dir="ltr" className="font-black text-[#22C55E]">
               {phone}
             </span>
           </p>
         </div>
 
-        <h1 className="text-[20px] font-black text-[#F7F4EB] flex items-center gap-2">
-          <KeyRound className="w-5 h-5 text-[#D4AF37]" />
-          <span>أدخل كود التحقق المكوّن من 6 أرقام</span>
+        <h1 className="text-[20px] font-black text-[#F7F4EB] text-center leading-snug">
+          أدخل كود التحقق المكوّن من 6 أرقام
         </h1>
 
         {/* تلميح الكود المؤقت */}
-        <div className="mt-2.5 mb-4 rounded-[16px] bg-[#1C1C22] border border-[rgba(212,175,55,0.32)] p-3 text-[13px] font-semibold text-[#B5AE9A] leading-relaxed shadow-[inset_0_1px_0_rgba(245,215,127,0.12)]">
-          ⚠️ دخول مؤقت حالياً: استخدم الكود 123456 لحد ما يتظبط إرسال الـ OTP الحقيقي
+        <div className="mt-2.5 mb-4 rounded-[16px] bg-[#1C1C22] border border-[rgba(212,175,55,0.32)] p-3 text-[13px] font-semibold text-[#B5AE9A] leading-relaxed shadow-[inset_0_1px_0_rgba(245,215,127,0.12)] flex items-start gap-2">
+          <Info className="w-4 h-4 shrink-0 text-[#D4AF37] mt-0.5" />
+          <span>دخول مؤقت حالياً: استخدم الكود 123456 لحد ما يتظبط إرسال الـ OTP الحقيقي</span>
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
